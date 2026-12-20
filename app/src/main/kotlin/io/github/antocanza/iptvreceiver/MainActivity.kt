@@ -11,8 +11,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.activity.SystemBarStyle
+import io.github.antocanza.iptvreceiver.ui.ReceiverTheme
 import androidx.compose.runtime.LaunchedEffect
 import io.github.antocanza.iptvreceiver.ui.LoginDraftViewModel
 import androidx.compose.runtime.getValue
@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -71,10 +72,11 @@ class MainActivity : AppCompatActivity() {
             preferences.edit { putBoolean("device_language_policy_v1", true) }
             if (oldEnglishDefault) AppCompatDelegate.setApplicationLocales(LocaleListCompat.getEmptyLocaleList())
         }
-        enableEdgeToEdge()
+        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         val container = application as ReceiverApplication
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            ReceiverTheme {
                 val preview = remember(previewIntent) { StorePreview.create(previewIntent) }
                 key(preview != null) {
                     val repository = preview?.first ?: container.repository
@@ -94,11 +96,18 @@ class MainActivity : AppCompatActivity() {
                     LaunchedEffect(previewIntent) {
                         if (previewIntent?.getBooleanExtra("open_downloads", false) == true) downloadsPage = "downloads"
                     }
+                    // Retain the originating screen when opening Downloads from details or Settings.
+                    // Drop the saved navigation stack with its session, including on sign-out.
+                    val receiverState = if (session != null) rememberSaveableStateHolder() else null
                     if (downloadsPage != null) DownloadsNavigation(container, checkNotNull(downloadsPage), session,
                         openListRequest = downloadsOpenRequest, back = { downloadsPage = null })
                     else if (session == null) LoginScreen(state, model::connect, draft,
                         openDownloads = if (offlineAccount != null) ({ downloadsPage = "downloads" }) else null)
-                    else ReceiverNavigation(repository, session, model, openDownloads = { settings -> downloadsPage = if (settings) "download_settings" else "downloads" })
+                    else checkNotNull(receiverState).SaveableStateProvider("connected") {
+                        ReceiverNavigation(repository, session, model, openDownloads = { settings ->
+                            downloadsPage = if (settings) "download_settings" else "downloads"
+                        })
+                    }
                 }
             }
         }

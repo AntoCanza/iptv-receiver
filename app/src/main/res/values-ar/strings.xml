@@ -79,6 +79,8 @@
   <string name="account_trial">حساب تجريبي</string>
   <string name="account_active">حساب نشط</string>
   <string name="settings">الإعدادات</string>
+  <string name="settings_volume_leveling">موازنة مستوى الصوت</string>
+  <string name="settings_volume_leveling_help">تقلّل الفروق المفاجئة في مستوى الصوت بين الحوارات والمشاهد الصاخبة.</string>
   <string name="settings_account">الحساب</string>
   <string name="settings_server">معلومات الخادم</string>
   <string name="settings_address">العنوان</string>
@@ -225,4 +227,20 @@
   <string name="player_pip_back">رجوع 10 ثوانٍ</string>
   <string name="player_pip_forward">تقديم 10 ثوانٍ</string>
   <string name="player_pause">إيقاف مؤقت</string>
+  <string name="catalog_categories">الفئات</string>
+  <string name="guide_upcoming">الآن والتالي</string>
+  <string name="details_episodes">الحلقات</string>
+  <string name="details_about">التفاصيل</string>
+  <string name="player_buffering">جارٍ تحميل الفيديو…</string>
+  <string name="player_reconnecting">جارٍ إعادة الاتصال…</string>
+  <string name="settings_preferences">تفضيلات التطبيق</string>
+  <string name="settings_account_privacy">الحساب والخصوصية</string>
+  <string name="continue_watching">متابعة المشاهدة</string>
+  <string name="home_search">بحث</string>
+  <string name="search_everything">ابحث عن قنوات وأفلام ومسلسلات</string>
+  <string name="all_types">الكل</string>
+  <string name="login_title">الاتصال بمزوّد الخدمة</string>
+  <string name="connecting">جارٍ الاتصال…</string>
+  <string name="previous_titles">العناوين السابقة</string>
+  <string name="next_titles">العناوين التالية</string>
 </resources>

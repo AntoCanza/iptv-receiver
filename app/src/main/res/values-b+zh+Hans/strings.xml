@@ -79,6 +79,8 @@
   <string name="account_trial">试用账户</string>
   <string name="account_active">账户有效</string>
   <string name="settings">设置</string>
+  <string name="settings_volume_leveling">音量均衡</string>
+  <string name="settings_volume_leveling_help">减小对白和嘈杂场景之间的音量差，避免声音突然变大。</string>
   <string name="settings_account">账户</string>
   <string name="settings_server">服务器信息</string>
   <string name="settings_address">地址</string>
@@ -225,4 +227,20 @@
   <string name="player_pip_back">后退 10 秒</string>
   <string name="player_pip_forward">快进 10 秒</string>
   <string name="player_pause">暂停</string>
+  <string name="catalog_categories">分类</string>
+  <string name="guide_upcoming">正在播出和即将播出</string>
+  <string name="details_episodes">剧集</string>
+  <string name="details_about">简介</string>
+  <string name="player_buffering">正在加载视频…</string>
+  <string name="player_reconnecting">正在重新连接…</string>
+  <string name="settings_preferences">应用偏好设置</string>
+  <string name="settings_account_privacy">账户和隐私</string>
+  <string name="continue_watching">继续观看</string>
+  <string name="home_search">搜索</string>
+  <string name="search_everything">搜索频道、电影和剧集</string>
+  <string name="all_types">全部</string>
+  <string name="login_title">连接到服务提供商</string>
+  <string name="connecting">正在连接…</string>
+  <string name="previous_titles">上一组影片</string>
+  <string name="next_titles">下一组影片</string>
 </resources>

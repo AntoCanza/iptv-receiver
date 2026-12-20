@@ -79,6 +79,8 @@
   <string name="account_trial">Testkonto</string>
   <string name="account_active">Aktives Konto</string>
   <string name="settings">Einstellungen</string>
+  <string name="settings_volume_leveling">Lautstärkeausgleich</string>
+  <string name="settings_volume_leveling_help">Verringert Lautstärkesprünge zwischen Dialogen und lauten Szenen.</string>
   <string name="settings_account">Konto</string>
   <string name="settings_server">Serverinformationen</string>
   <string name="settings_address">Adresse</string>
@@ -225,4 +227,20 @@
   <string name="player_pip_back">10 Sekunden zurück</string>
   <string name="player_pip_forward">10 Sekunden vor</string>
   <string name="player_pause">Pause</string>
+  <string name="catalog_categories">Kategorien</string>
+  <string name="guide_upcoming">Jetzt und gleich</string>
+  <string name="details_episodes">Folgen</string>
+  <string name="details_about">Infos</string>
+  <string name="player_buffering">Video wird geladen…</string>
+  <string name="player_reconnecting">Verbindung wird wiederhergestellt…</string>
+  <string name="settings_preferences">App-Einstellungen</string>
+  <string name="settings_account_privacy">Konto und Datenschutz</string>
+  <string name="continue_watching">Weiterschauen</string>
+  <string name="home_search">Suchen</string>
+  <string name="search_everything">Sender, Filme und Serien suchen</string>
+  <string name="all_types">Alle</string>
+  <string name="login_title">Anbieter verbinden</string>
+  <string name="connecting">Verbindung wird hergestellt…</string>
+  <string name="previous_titles">Vorherige Titel</string>
+  <string name="next_titles">Nächste Titel</string>
 </resources>

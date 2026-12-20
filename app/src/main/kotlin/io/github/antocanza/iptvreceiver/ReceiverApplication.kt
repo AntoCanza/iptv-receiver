@@ -11,6 +11,7 @@ import okio.Path.Companion.toOkioPath
 import io.github.antocanza.iptvreceiver.data.artworkHttpClient
 import io.github.antocanza.iptvreceiver.data.scheduleCacheCleanup
 import io.github.antocanza.iptvreceiver.data.ConnectionStore
+import io.github.antocanza.iptvreceiver.data.PlaybackPreferences
 import io.github.antocanza.iptvreceiver.data.ViewingStore
 import io.github.antocanza.iptvreceiver.data.SubscriptionReminders
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +28,7 @@ class ReceiverApplication : Application() {
     val parentalControls by lazy { ParentalControls(filesDir.resolve("parental-controls/settings.bin")) }
     val repository: CatalogRepository by lazy { ParentalCatalogRepository(unfilteredRepository, parentalControls) }
     val connectionStore by lazy { ConnectionStore(this) }
+    internal val playbackPreferences by lazy { PlaybackPreferences(getSharedPreferences("playback", MODE_PRIVATE)) }
     private val viewingStore by lazy { ViewingStore(this) }
     val downloads by lazy { io.github.antocanza.iptvreceiver.data.DownloadRepository(this, viewingStore) }
     val watchHistoryStore get() = viewingStore.history

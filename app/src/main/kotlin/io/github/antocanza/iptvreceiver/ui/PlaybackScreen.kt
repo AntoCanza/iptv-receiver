@@ -1,16 +1,31 @@
 package io.github.antocanza.iptvreceiver.ui
 
-import android.view.WindowManager
-import android.view.View
 import android.content.pm.ActivityInfo
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
+import android.view.View
+import android.view.WindowManager
+import android.widget.ImageView
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -21,9 +36,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -31,20 +56,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.R as PlayerR
 import io.github.antocanza.iptvreceiver.R
 import io.github.antocanza.iptvreceiver.MainActivity
 import io.github.antocanza.iptvreceiver.data.InvalidStreamSchemeException
 import io.github.antocanza.iptvreceiver.model.FailureReason
 import io.github.antocanza.iptvreceiver.playback.PlaybackRecoveryState
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenChange: (Boolean) -> Unit,
-    onGuide: (() -> Unit)? = null) {
+    onGuide: (() -> Unit)? = null, title: String = "", leavePlayer: (() -> Unit)? = null) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val activity = LocalActivity.current
     val pip = (activity as? MainActivity)?.pictureInPicture
@@ -52,7 +76,6 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
     val player = model.player
     val recoveryState by model.recoveryState.collectAsStateWithLifecycle()
     val keepScreenOn by model.keepScreenOn.collectAsStateWithLifecycle()
-    val reconnecting = recoveryState == PlaybackRecoveryState.RECONNECTING
     val display by model.display.collectAsStateWithLifecycle()
     DisposableEffect(model, pip) {
         pip?.attach(model)
@@ -62,7 +85,7 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
     var controlsVisible by remember(player) { mutableStateOf(true) }
     var failed by remember(player) { mutableStateOf(player.playerError != null) }
     var buffering by remember(player) { mutableStateOf(player.playbackState == Player.STATE_BUFFERING) }
-    var invalidStreamScheme by remember(player) { mutableStateOf(false) }
+    var invalidStreamScheme by remember(player) { mutableStateOf(isInvalidStream(player.playerError)) }
     var decodingFailure by remember(player) { mutableStateOf(isDecodingFailure(player.playerError)) }
     DisposableEffect(player, lifecycle) {
         val listener = object : Player.Listener {
@@ -75,7 +98,7 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
-                invalidStreamScheme = generateSequence(error as Throwable) { it.cause }.any { it is InvalidStreamSchemeException }
+                invalidStreamScheme = isInvalidStream(error)
                 decodingFailure = isDecodingFailure(error)
                 failed = true
                 buffering = false
@@ -109,13 +132,17 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
         } else bars?.show(WindowInsetsCompat.Type.systemBars())
         onDispose { bars?.show(WindowInsetsCompat.Type.systemBars()) }
     }
-    Box(Modifier.fillMaxSize()) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxSize().background(colors.scrim)) {
         AndroidView(factory = { DisplayPlayerView(it).apply {
             this.player = player
             setEnableComposeSurfaceSyncWorkaround(true)
             useController = !inPip
             setShowSubtitleButton(false)
-            findViewById<View>(androidx.media3.ui.R.id.exo_settings)?.visibility = View.GONE
+            setShowNextButton(false)
+            setShowPreviousButton(false)
+            styleController(colors)
+            findViewById<View>(PlayerR.id.exo_settings)?.visibility = View.GONE
             setVideoDisplay(display)
             setFullscreenButtonState(fullscreen)
             setFullscreenButtonClickListener(onFullscreenChange)
@@ -127,7 +154,7 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
             val controllerView = it
             it.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { controlsVisible = controllerView.isControllerFullyVisible })
             controlsVisible = it.isControllerFullyVisible
-            it.findViewById<View>(androidx.media3.ui.R.id.exo_settings)?.visibility = View.GONE
+            it.findViewById<View>(PlayerR.id.exo_settings)?.visibility = View.GONE
             it.setVideoDisplay(display)
             // Media3 reports programmatic state changes to its click listener too.
             // Suppress that callback so an automatic rotation never locks orientation.
@@ -140,18 +167,71 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
             it.setFullscreenButtonClickListener(null)
             it.player = null
         })
-        if (!inPip) PlaybackTools(model, onGuide, controlsVisible,
+        if (!inPip) PlaybackTools(model, onGuide, controlsVisible, title = title, back = leavePlayer.takeIf { fullscreen },
             onPictureInPicture = pip?.takeIf { it.supported }?.let { { it.enter() } })
-        if (reconnecting || (buffering && !failed)) CircularProgressIndicator(Modifier.align(Alignment.Center))
-        if (!inPip && !reconnecting && (failed || recoveryState == PlaybackRecoveryState.FAILED)) Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(when {
+        val reconnecting = recoveryState == PlaybackRecoveryState.RECONNECTING
+        val terminalFailure = !reconnecting && (failed || recoveryState == PlaybackRecoveryState.FAILED)
+        if (terminalFailure) {
+            if (!inPip) PlaybackFailure(Modifier.align(Alignment.Center), message = when {
                 invalidStreamScheme -> FailureReason.INVALID_STREAM.localized()
                 decodingFailure -> stringResource(R.string.playback_decoding_failed)
                 else -> stringResource(R.string.playback_failed)
-            },
-                color = MaterialTheme.colorScheme.error)
-            Button(onClick = { failed = false; buffering = true; model.retry() }) {
-                Text(stringResource(R.string.retry))
+            }) {
+                failed = false
+                buffering = true
+                model.retry()
+            }
+        } else if (reconnecting || buffering) {
+            if (inPip) CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), strokeWidth = 3.dp)
+            else PlaybackLoading(Modifier.align(Alignment.Center).offset {
+                IntOffset(0, if (controlsVisible) (-60).dp.roundToPx() else 0)
+            }, reconnecting = reconnecting)
+        }
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun PlayerView.styleController(colors: ColorScheme) {
+    // Keep Media3's transport buttons, seek gestures and visibility animations.
+    val accent = colors.primary.toArgb()
+    findViewById<ImageView>(PlayerR.id.exo_play_pause)?.imageTintList = ColorStateList.valueOf(accent)
+    findViewById<DefaultTimeBar>(PlayerR.id.exo_progress)?.apply {
+        setPlayedColor(accent)
+        setScrubberColor(accent)
+        setBufferedColor(colors.secondary.copy(alpha = 0.65f).toArgb())
+    }
+    findViewById<View>(PlayerR.id.exo_controls_background)?.background = GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(colors.surface.copy(alpha = 0.7f).toArgb(), colors.scrim.copy(alpha = 0.4f).toArgb(),
+            colors.surface.copy(alpha = 0.8f).toArgb())
+    )
+}
+
+@Composable
+private fun PlaybackLoading(modifier: Modifier, reconnecting: Boolean) {
+    Surface(modifier.padding(horizontal = 16.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f)) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            Text(stringResource(if (reconnecting) R.string.player_reconnecting else R.string.player_buffering),
+                style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
+private fun PlaybackFailure(modifier: Modifier, message: String, retry: () -> Unit) {
+    Surface(modifier.padding(16.dp).widthIn(max = 420.dp), shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(painterResource(R.drawable.ic_info), null, tint = MaterialTheme.colorScheme.error)
+            Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+            Button(onClick = retry, modifier = Modifier.heightIn(min = 48.dp)) {
+                Icon(painterResource(R.drawable.ic_refresh), null, Modifier.size(20.dp))
+                Text(stringResource(R.string.retry), Modifier.padding(start = 8.dp))
             }
         }
     }
@@ -159,6 +239,9 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
 
 @Composable
 internal fun inPictureInPicture(): Boolean = (LocalActivity.current as? MainActivity)?.pictureInPicture?.presenting == true
+
+private fun isInvalidStream(error: PlaybackException?): Boolean =
+    generateSequence<Throwable>(error) { it.cause }.any { it is InvalidStreamSchemeException }
 
 private fun isDecodingFailure(error: PlaybackException?): Boolean = error?.errorCode in setOf(
     PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,

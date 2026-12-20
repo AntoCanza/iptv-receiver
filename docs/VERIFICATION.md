@@ -1,6 +1,54 @@
 # Verification record
 
-Date: October 28, 2026. Latest development version 0.1.16, versionCode 17. Package: `io.github.antocanza.iptvreceiver`.
+Android development version 0.1.19 (versionCode 20), December 19, 2026. Package `io.github.antocanza.iptvreceiver`.
+
+## Tablet interface and navigation — version 0.1.19
+
+The README verification command plus `:app:assembleDebugAndroidTest` passed on JDK 21. All 221 JVM tests passed (175 app, 6 model, 40 provider). Debug and release lint each reported zero errors, zero warnings and 17 informational hints. The public site check passed. The updated feature text was also checked at 390 and 1440 pixels.
+
+The Galaxy Tab A11 (SM-X130, Android 16) and Galaxy Tab A7 Lite (SM-T220, Android 14) ran the demo catalog under an isolated application ID. Both displays measured 800 × 1340 pixels at 213 dpi. The tests used the Italian interface, synthetic account history, fictional listings and a silent seekable WAV served on loopback.
+
+- Both tablets showed all six Home destinations, Settings and Continue watching in landscape. The checks followed Settings to download storage and back, filtered a three-type search to a series, returned to the preserved results and switched between current and past guide entries. One tap on Home resumed a movie at 75 seconds. The fullscreen toolbar changed playback to 1.25× and returned to Home. The history resume dialog could be dismissed.
+- Both tablets also opened a series and displayed the continuation episode in portrait. The A11 stayed in landscape on an app-only orientation request, so the portrait phase ran separately with temporary display rotation. The A7 Lite's automation cache needed refreshing after a navigation transition. Both returned to their original auto-rotation mode.
+- The A7 Lite also ran the movie and episode viewing flow. It verified direct resume, restart at zero, watched status across rotation, episode marking, advancement to the next episode and cancellation followed by confirmation of the demo account's clear operation.
+- On the A11 the volume-leveling switch persisted across separate process launches, first off and then on. The same 48 kHz stereo fixture used in 0.1.18 measured a 1.325 dB span across 400 ms windows. Local playback, seeking, 1.25× and completion passed in both switch states.
+- The A11’s default encoder rejected the tiny test format. The Android test now selects a compatible AVC encoder by format. Both synthetic download phases then passed, covering pause, byte-range resume, cancellation, missing files, cold-start access without sign-in, actual decoded frames with the server stopped, seeking to 30 seconds and confirmed bulk removal. All changes to the download store were confined to the disposable test installation.
+- The A11 also displayed Home and Settings using the Arabic right-to-left layout in the isolated app. No device language changes were required.
+
+Both tablets received the same signed release over 0.1.18. On each, Android reported versionCode 20, the original app UID and the original installation time. The installed APK matched the signed file byte for byte. Both cold launches reached Home with the six destinations, search and Settings visible. The Settings switch for volume leveling was on in both installations. The temporary packages were removed and both tablets were returned to Home.
+
+The demo exercises layout and interactions without a provider subscription. Live-service performance, catch-up availability, all device sizes, screen-reader use and native-speaker review of every locale remain outside these checks.
+
+## Stronger volume leveling — version 0.1.18
+
+The README verification command plus `:app:assembleDebugAndroidTest` passed on JDK 21. All 212 JVM tests passed (166 app, 6 model, 40 provider). Both lint variants reported zero errors, zero warnings and 17 informational hints. The site check passed.
+
+The JVM suite checks the 2 dB target in both directions for level pairs −36/−12, −30/−6 and −40/−28 dBFS at 8, 44.1 and 48 kHz. It measures 400 ms windows every 100 ms including start, changes and recovery. Separate checks cover very quiet backgrounds, silence, peaks, channel balance, fragmented PCM, flushing and frame counts.
+
+The `levelingPhase pcm` instrumentation ran on a Galaxy Tab A11 (SM-X130, Android 16) and Galaxy Tab A7 Lite (SM-T220, Android 14) in isolated debug installs. The six-second stereo PCM16 fixture used 48 kHz tones in one-second steps of −36, −12, −36, −28, −16 and −28 dBFS RMS, plus a single full-scale impulse on the right. The test read the processed audio before muting playback. Both devices returned all 288,000 frames. Across every 400 ms window at one-frame increments, levels ranged from −28.864 to −27.539 dBFS, a **1.325 dB** spread. The largest sample magnitude was 11,627 (approximately −9 dBFS). Both passed local playback, seek, 1.25× speed and end-of-stream checks with leveling off and on.
+
+The compiled release processor also ran against the same synthetic Italian dialogue, raised voice, impact and reply as 0.1.17. Comparing the loudest 400 ms RMS window of each passage, the ordinary-to-raised voice gap at the original input level fell from 5.898 to 0.108 dB. The four passage levels spanned 0.777 dB at that input level, 0.836 dB at −6 dB gain and 1.279 dB at −12 dB gain. These digital tests exclude the silent pauses between spoken phrases. They do not establish an absolute perceived loudness limit across all media, speaker output or passthrough routes.
+
+Both tablets received the same signed, minified APK over 0.1.17. The installed hashes, original Android application UIDs and first-install times were verified. The release Settings screen showed volume leveling enabled on both devices. Temporary test packages were removed.
+
+## Volume leveling — version 0.1.17
+
+The README verification command plus `:app:assembleDebugAndroidTest` passed on JDK 21. All 211 JVM tests passed (165 app, 6 model, 40 provider). Debug and release lint each reported zero errors, zero warnings and 17 informational hints. The site check passed. The ten languages include matching title and help keys.
+
+The new tests cover first launch and upgrade defaults, explicit opt-out, silence, adaptive response, linked channels, peaks, recovery, fragmented input, seeks, reset and end-of-stream handling. An initial device run exposed reuse of a buffer still being written to AudioTrack. The processor now waits for the next output request before draining its lookahead. A regression test reproduces partial consumption in Media3's processing pipeline.
+
+Device tests used an isolated debug installation, a synthetic stereo WAV (48 kHz, PCM16) and muted player output. The instrumentation observed PCM in the renderer before player volume. The HTTP source was a loopback server and the local playback test used a temporary file. No provider content was used.
+
+| Device | Measured output | Local file and settings |
+| --- | --- | --- |
+| Galaxy Tab A11 (SM-X130), Android 16 | All 96,000 stereo frames. Quiet peak 2,000 → 2,000, sustained loud tone 8,000 → 4,768, impulse magnitude 32,768 → 11,627, recovered tone 2,000 → 1,993. | Seek, 1.25× speed and playback to completion passed with leveling off and on. The switch defaulted on, then retained off and on across separate launches. |
+| Galaxy Tab A7 Lite (SM-T220), Android 14 | All 96,000 stereo frames with the same four peak measurements. | Both local playback modes passed the same checks. The device was locked for the settings UI check. |
+
+The signed, minified APK updated both existing 0.1.16 installations in place. The installed APK hashes matched the signed file and both installations retained their original Android user IDs and first-install times. The A11 release opened with volume leveling checked in Settings.
+
+A separate local comparison ran the compiled release processor over a synthetic Italian speech and impact scene at three input levels. The difference between the loudest 400 ms RMS windows of ordinary and raised speech fell from 12 dB to 5.9–6.0 dB. The following reply changed by at most 0.32 dB. These are digital signal measurements. Listening tests with real programmes, compressed surround tracks, HDMI passthrough and other devices remain open.
+
+To repeat the device checks, use the existing instrumentation runner on a fresh test installation with `-e levelingPhase disable`, then `enable`, then `verify` in separate runs. These phases change the test preference. Use `-e levelingPhase pcm` for the audio checks alone without opening the UI.
 
 ## Native picture-in-picture — version 0.1.16
 

@@ -1,6 +1,13 @@
 package io.github.antocanza.iptvreceiver.ui
 
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,9 +40,18 @@ internal fun formatWatchTime(millis: Long): String {
 @Composable
 internal fun ResumeDialog(progress: PlaybackProgress, cancel: () -> Unit, resume: () -> Unit, restart: () -> Unit) {
     AlertDialog(onDismissRequest = cancel, title = { Text(stringResource(R.string.resume_title)) },
-        text = { Text(progress.durationMs?.let { stringResource(R.string.resume_message, formatWatchTime(progress.positionMs), formatWatchTime(it)) }
-            ?: stringResource(R.string.resume_message_unknown, formatWatchTime(progress.positionMs))) },
-        confirmButton = { TextButton(onClick = resume) { Text(stringResource(R.string.resume_action)) } },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(progress.durationMs?.let { stringResource(R.string.resume_message,
+                    formatWatchTime(progress.positionMs), formatWatchTime(it)) }
+                    ?: stringResource(R.string.resume_message_unknown, formatWatchTime(progress.positionMs)))
+                progress.durationMs?.takeIf { it > 0 }?.let { duration ->
+                    LinearProgressIndicator(progress = { (progress.positionMs.toFloat() / duration).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(), drawStopIndicator = {})
+                }
+            }
+        },
+        confirmButton = { Button(onClick = resume) { Text(stringResource(R.string.resume_action)) } },
         dismissButton = { TextButton(onClick = restart) { Text(stringResource(R.string.restart_action)) } })
 }
 

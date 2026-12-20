@@ -79,6 +79,8 @@
   <string name="account_trial">お試しアカウント</string>
   <string name="account_active">有効なアカウント</string>
   <string name="settings">設定</string>
+  <string name="settings_volume_leveling">音量の均一化</string>
+  <string name="settings_volume_leveling_help">会話と大きな音が出るシーンの音量差を抑えます。</string>
   <string name="settings_account">アカウント</string>
   <string name="settings_server">サーバー情報</string>
   <string name="settings_address">アドレス</string>
@@ -225,4 +227,20 @@
   <string name="player_pip_back">10 秒戻る</string>
   <string name="player_pip_forward">10 秒進む</string>
   <string name="player_pause">一時停止</string>
+  <string name="catalog_categories">カテゴリー</string>
+  <string name="guide_upcoming">放送中と次の番組</string>
+  <string name="details_episodes">エピソード</string>
+  <string name="details_about">作品情報</string>
+  <string name="player_buffering">動画を読み込み中…</string>
+  <string name="player_reconnecting">再接続中…</string>
+  <string name="settings_preferences">アプリの設定</string>
+  <string name="settings_account_privacy">アカウントとプライバシー</string>
+  <string name="continue_watching">視聴を続ける</string>
+  <string name="home_search">検索</string>
+  <string name="search_everything">チャンネル、映画、シリーズを検索</string>
+  <string name="all_types">すべて</string>
+  <string name="login_title">プロバイダーに接続</string>
+  <string name="connecting">接続中…</string>
+  <string name="previous_titles">前の作品</string>
+  <string name="next_titles">次の作品</string>
 </resources>

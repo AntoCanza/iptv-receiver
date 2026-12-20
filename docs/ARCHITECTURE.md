@@ -16,7 +16,7 @@ those additional clients or their playback integrations have been implemented.
 - Android 8.0 (API 26) minimum; compile SDK 37.2, target API 36 and Build Tools 36.0.0.
 - Device language by default, English fallback and ten selectable interface languages; see [localization](LOCALIZATION.md).
 
-The current application is 0.1.16 (versionCode 17). The build pins AGP 9.4.1, Gradle 9.8.2, Kotlin/Compose compiler plugin 2.4.21 and Media3 1.11.1. CI uses JDK 21 and the application targets Java 17 bytecode. The version catalog, Wrapper properties and app Gradle file are authoritative; see the [build settings](../README.md#run-locally). AGP provides built-in Kotlin for Android; do not also apply `org.jetbrains.kotlin.android`.
+The current application is 0.1.19 (versionCode 20). The build pins AGP 9.4.1, Gradle 9.8.2, Kotlin/Compose compiler plugin 2.4.21 and Media3 1.11.1. CI uses JDK 21 and the application targets Java 17 bytecode. The version catalog, Wrapper properties and app Gradle file are authoritative; see the [build settings](../README.md#run-locally). AGP provides built-in Kotlin for Android; do not also apply `org.jetbrains.kotlin.android`.
 
 Lint treats correctness warnings as errors. Dependency-version and target-SDK migration notices remain informational. Dependencies are handled through Dependabot review; the deliberately pinned API 36 target must be reviewed against current platform/store requirements before release. This avoids an unrelated upstream release unexpectedly breaking a development build.
 
@@ -129,7 +129,9 @@ flowchart TD
 
 Optional `ContentMetadata` enriches catalog and detail models at the provider boundary. Browsing uses only metadata returned by the list request; details are fetched only when opened. Missing detail fields preserve listing metadata. Catalog sort and genre selection are saved with the navigation entry, along with the grid position. Details use a compact phone layout, expandable synopsis/credits, a reachable movie Play action and one selected season at a time. Extra artwork still loads only while visible. Provider metadata and external trailer URLs are not added to durable watch history.
 
-Home contains six icon-and-label destinations: Live TV, Movies, Series, TV guide, Watch history and Downloads, plus a Settings action. Account details/logout, server information, language, parental controls, download preferences and history/progress clearing live under Settings. The login screen also exposes the last connected account's offline library until explicit logout. Login retains a language icon before authentication; content screens keep the header focused on Back and the current title. Optional server timezone/clock values are settings-only sign-in snapshots, never used to rewrite the connection or playback address.
+Home presents six destinations including Live TV, Movies, Series, TV guide, Watch history and Downloads, plus Search and Settings. Account details/logout, server information, language, parental controls, download preferences and history/progress clearing live under Settings. The login screen also exposes the last connected account's offline library until explicit logout. Login retains a language icon before authentication; content screens keep the header focused on Back and the current title. Optional server timezone/clock values are settings-only sign-in snapshots, never used to rewrite the connection or playback address.
+
+Home reads the same account-specific, policy-filtered history as the history screen. It offers up to eight resumable entries, considering only the latest entry per movie or series. A tap follows the detail playback path and checks authorization and the saved position again. History keeps the separate Resume or Start over dialog. The signed-in navigation stack is retained while Downloads is open and discarded on sign-out.
 
 Settings also contains a parental panel with memory-only authentication. `ParentalControls` persists a salted password verifier and immutable policy; its default policy blocks adult content even before setup. Reset constructs the default policy and removes the password and all account/category selections atomically. `ParentalCatalogRepository` wraps the provider contract to enforce category descendants, provider adult flags and adult labels consistently, including all-title searches and stream resolution. The panel alone uses the unfiltered repository after password verification to list categories. Policy revisions recreate catalog ViewModels and clear/refilter visible history. History identifiers are resolved against provider listings so legacy records cannot bypass category restrictions. Provider failures and unreadable settings fail closed. See [security](../SECURITY.md#parental-controls) for storage, reset behavior and classification limits.
 
@@ -140,6 +142,12 @@ Keep feature screens in `app/ui` until separate ownership, independent build nee
 ```mermaid
 flowchart TD
     Login[Provider login] --> Home[Home]
+    Home --> Search[Search all content types]
+    Search --> Player
+    Search --> Movie
+    Search --> Seasons
+    Home --> Resume[Continue watching]
+    Resume --> Player
     Home --> Live[Live TV categories]
     Home --> Movies[Movie categories]
     Home --> Series[Series categories]
@@ -191,11 +199,15 @@ The engine also retains the screen-awake policy and exposes its state through th
 
 ## Implemented persistence and remaining cache work
 
+`PlaybackPreferences` exposes the app-wide volume leveling switch as a StateFlow. The private preference defaults to enabled when absent. Both streaming and downloads read it before constructing the player. The [audio processor](CACHE_AND_PLAYBACK.md#volume-leveling) belongs to that player and has no access to the provider, account or stored media.
+
 Optional encrypted connection storage and durable watch history are implemented. `ViewingStore` owns a version-1 app-private SQLite database with indexed progress/history tables and transactional writes. Account keys hash normalized server/account identifiers; connection names and password changes do not create new history. History records contain content/episode identifiers, display titles, stream extensions and last playback-start timestamps. Artwork, provider responses, playback URLs and credentials are never serialized. Old atomic files import once per account in one transaction. Unsupported versions fail visibly without overwriting sources; import markers prevent old files from resurrecting subsequent edits or cleared data.
 
 History records only the first `isPlaying` event of each playback session. Rewatching replaces the same content/episode entry and sorts it first. Movie/episode entries expire after 180 days; live entries after ten days. Reads and daily maintenance prune expired entries. History reads 50 entries initially, with explicit loading of older entries, and resolves parental visibility before displaying progress. It refreshes on resume and at the next expiration while visible. Cache cleanup preserves unexpired history. Signing out hides history without deleting it; Settings offers confirmed account-specific clearing.
 
-Catalog search, refinements and results share one lazy scroll container, with compact rows for large fonts or short windows. All three content roots can load a protected full catalog on demand; search defaults to relevance while preserving explicit sort choices. Catalog grids save their position with Compose state scoped to the Navigation entry. Changing the search query or All movies mode creates a new grid state; returning from details or playback restores the existing state without a scroll-to-top effect. This covers in-session navigation and configuration changes; complete catalog/detail restoration after process death remains planned.
+Home search uses a navigation-scoped `LibrarySearchViewModel` keyed to the parental policy revision. A nonblank query triggers sequential catalog requests for the selected types through the protected repository. Matching and stable relevance ranking run off the main thread. Edits reuse the loaded catalogs and cancel obsolete rankings. Failures are tracked per type so a retry keeps successful results.
+
+Catalog controls stay visible in roomy windows and scroll with results on smaller screens or with large text. All three content roots can load a protected full catalog on demand; search defaults to relevance while preserving explicit sort choices. Catalog grids save their position with Compose state scoped to the Navigation entry. Changing the search query or All movies mode creates a new grid state; returning from details or playback restores the existing state without a scroll-to-top effect. This covers in-session navigation and configuration changes; complete catalog/detail restoration after process death remains planned.
 
 Movie/episode checkpoints update one indexed progress row. They survive recent-history expiry, logout and cache cleanup until explicit clearing. The watched flag is independent of the current viewing’s completion/position; rewatching preserves it. `DetailsViewModel` reads only the selected title’s progress, persists manual marks and reports storage failures separately from provider errors. Details display progress and watched counts and select a continuation episode/season in numeric order. `ReceiverViewModel` publishes checkpoint revisions so returning details refresh even when final application-owned saves finish after player disposal. Parental policy revisions recreate detail ViewModels. Saved seeks run before preparation; ended/95%-played titles complete the current viewing. See [playback lifecycle](CACHE_AND_PLAYBACK.md#durable-movie-and-episode-progress) for migration and process-kill limits.
 

@@ -1,30 +1,34 @@
 package io.github.antocanza.iptvreceiver.ui
 
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Text
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import io.github.antocanza.iptvreceiver.R
 import io.github.antocanza.iptvreceiver.model.FailureReason
@@ -38,38 +42,34 @@ internal val supportedLanguages = linkedMapOf(
 @Composable
 internal fun LanguageSelector(asRow: Boolean = false) {
     var expanded by remember { mutableStateOf(false) }
-    Box {
-        if (asRow) {
-            val selected = AppCompatDelegate.getApplicationLocales().toLanguageTags()
-            Row(Modifier.fillMaxWidth().clickable { expanded = true }.padding(20.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Icon(painterResource(R.drawable.ic_language), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.language), style = MaterialTheme.typography.titleMedium)
-                    Text(supportedLanguages[selected] ?: stringResource(R.string.language_system), style = MaterialTheme.typography.bodySmall)
+    val title = stringResource(R.string.language)
+    val device = stringResource(R.string.language_system)
+    val selected = AppCompatDelegate.getApplicationLocales().toLanguageTags().substringBefore(',')
+    if (asRow) {
+        PreferenceRow(R.drawable.ic_language, title, Modifier.clickable(role = Role.Button) { expanded = true },
+            description = supportedLanguages[selected] ?: device, minHeight = 88.dp) {
+            Icon(painterResource(R.drawable.ic_expand_more), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    } else ActionIcon(R.drawable.ic_language, title) { expanded = true }
+    if (expanded) AlertDialog(onDismissRequest = { expanded = false }, title = { Text(title) },
+        text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).selectableGroup()) {
+                (mapOf("" to device) + supportedLanguages).forEach { (tag, name) ->
+                    val checked = selected == tag
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(checked, role = Role.RadioButton, onClick = {
+                        expanded = false
+                        AppCompatDelegate.setApplicationLocales(if (tag.isEmpty()) LocaleListCompat.getEmptyLocaleList()
+                            else LocaleListCompat.forLanguageTags(tag))
+                    }).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(checked, onClick = null)
+                        Text(name, style = MaterialTheme.typography.bodyLarge,
+                            color = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    }
                 }
-                Icon(painterResource(R.drawable.ic_expand_more), contentDescription = null)
             }
-        } else IconButton(onClick = { expanded = true }) {
-            Icon(painterResource(R.drawable.ic_language), contentDescription = stringResource(R.string.language))
-        }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(text = { Text(stringResource(R.string.language_system)) }, trailingIcon = {
-                RadioButton(AppCompatDelegate.getApplicationLocales().isEmpty, onClick = null)
-            }, onClick = {
-                expanded = false
-                AppCompatDelegate.setApplicationLocales(LocaleListCompat.getEmptyLocaleList())
-            })
-            supportedLanguages.forEach { (tag, name) ->
-                DropdownMenuItem(text = { Text(name) }, trailingIcon = {
-                    RadioButton(AppCompatDelegate.getApplicationLocales().toLanguageTags() == tag, onClick = null)
-                }, onClick = {
-                    expanded = false
-                    AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tag))
-                })
-            }
-        }
-    }
+        },
+        confirmButton = { TextButton(onClick = { expanded = false }) { Text(stringResource(R.string.cancel)) } })
 }
 
 @Composable

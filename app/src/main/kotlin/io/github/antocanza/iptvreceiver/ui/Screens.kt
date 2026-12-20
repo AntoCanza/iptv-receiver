@@ -1,57 +1,38 @@
 package io.github.antocanza.iptvreceiver.ui
 
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import android.net.Uri
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,9 +40,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -79,71 +57,16 @@ import io.github.antocanza.iptvreceiver.R
 import io.github.antocanza.iptvreceiver.ReceiverApplication
 import io.github.antocanza.iptvreceiver.data.ParentalCatalogRepository
 import io.github.antocanza.iptvreceiver.data.WatchTarget
-import io.github.antocanza.iptvreceiver.data.PlaybackProgress
 import io.github.antocanza.iptvreceiver.model.CatalogItem
 import io.github.antocanza.iptvreceiver.model.CatalogRepository
 import io.github.antocanza.iptvreceiver.model.ContentType
 import io.github.antocanza.iptvreceiver.model.FailureReason
 import io.github.antocanza.iptvreceiver.model.PlaybackSource
-import io.github.antocanza.iptvreceiver.model.ProviderConnection
 import io.github.antocanza.iptvreceiver.model.preferredLiveFormat
 import io.github.antocanza.iptvreceiver.playback.ExoPlaybackEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.awaitCancellation
-
-@Composable
-fun LoginScreen(state: LoginState, connect: (ProviderConnection, Boolean) -> Unit, draft: LoginDraftViewModel = viewModel(),
-    openDownloads: (() -> Unit)? = null) {
-    var name by rememberSaveable { mutableStateOf("") }
-    // Credentials stay out of Android's saved-state bundles.
-    val server = draft.server
-    val username = draft.username
-    val password = draft.password
-    var passwordVisible by remember { mutableStateOf(false) }
-    var rememberConnection by rememberSaveable { mutableStateOf(false) }
-    val defaultConnectionName = stringResource(R.string.default_connection_name)
-    ScreenFrame(stringResource(R.string.app_name), showLanguage = true) {
-        Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Column(Modifier.widthIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                openDownloads?.let { action -> NavigationCard(R.drawable.ic_download, stringResource(R.string.downloads), action) }
-                Text(stringResource(R.string.connection_help))
-                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.connection_name_optional)) }, enabled = !state.busy, singleLine = true)
-                OutlinedTextField(server, { draft.server = it }, Modifier.fillMaxWidth(),
-                    leadingIcon = { Icon(painterResource(R.drawable.ic_server), contentDescription = null) },
-                    label = { Text(stringResource(R.string.server_address)) }, enabled = !state.busy,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), singleLine = true)
-                OutlinedTextField(username, { draft.username = it }, Modifier.fillMaxWidth(),
-                    leadingIcon = { Icon(painterResource(R.drawable.ic_account), contentDescription = null) },
-                    label = { Text(stringResource(R.string.username)) }, enabled = !state.busy, singleLine = true)
-                OutlinedTextField(password, { draft.password = it }, Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.password)) }, enabled = !state.busy,
-                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { passwordVisible = !passwordVisible }, enabled = !state.busy) {
-                            Icon(painterResource(if (passwordVisible) R.drawable.ic_visibility_off else R.drawable.ic_visibility),
-                                contentDescription = stringResource(if (passwordVisible) R.string.hide_password else R.string.show_password))
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), singleLine = true)
-                Row(Modifier.fillMaxWidth().toggleable(value = rememberConnection, enabled = !state.busy, role = Role.Checkbox, onValueChange = { rememberConnection = it }), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(rememberConnection, null, enabled = !state.busy)
-                    Text(stringResource(R.string.remember_connection))
-                }
-                state.error?.let { Text(it.localized(), color = MaterialTheme.colorScheme.error) }
-                Button(onClick = { connect(ProviderConnection(name.trim().ifBlank { defaultConnectionName },
-                    server.trim(), username.trim(), password), rememberConnection) },
-                    enabled = !state.busy && server.isNotBlank() && username.isNotBlank() && password.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth()) {
-                    if (state.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    else Text(stringResource(R.string.connect))
-                }
-            }
-        }
-    }
-}
 
 @Composable
 fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: ReceiverViewModel, openDownloads: (Boolean) -> Unit = {}) {
@@ -204,45 +127,59 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
             finally { resolvingPlayback = false }
         }
     }
+    fun historySource(target: WatchTarget): PlaybackSource =
+        target.episode?.let { repository.episodeStream(session.connection, it) }
+            ?: repository.stream(session.connection, target.item, liveFormat(session))
+    fun openItem(item: CatalogItem) {
+        if (item.type == ContentType.LIVE) startPlayback(WatchTarget(item)) {
+            repository.stream(session.connection, item, liveFormat(session))
+        } else {
+            model.select(item)
+            navigation.navigate("details/${item.type.name}/${Uri.encode(item.id)}") { launchSingleTop = true }
+        }
+    }
     resumeRequest?.let { request ->
         ResumeDialog(request.progress, cancel = { resumeRequest = null }, resume = {
             resumeRequest = null; launchPlayback(request.target, request.resolve, request.progress.positionMs)
         }, restart = { resumeRequest = null; launchPlayback(request.target, request.resolve, 0, restart = true) })
     }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        if (resolvingPlayback) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (resolvingPlayback) LinearProgressIndicator(Modifier.fillMaxWidth().statusBarsPadding())
         playbackError?.let { message ->
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(message.localized(), Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { playbackError = null }) { Text(stringResource(R.string.dismiss)) }
             }
         }
-        NavHost(navigation, startDestination = "home", modifier = Modifier.weight(1f)) {
+        NavHost(navigation, startDestination = "home", modifier = Modifier.weight(1f),
+            enterTransition = { fadeIn(tween(190)) }, exitTransition = { fadeOut(tween(130)) }) {
             composable("home") {
-                ScreenFrame(session.connection.name, action = {
-                    IconButton(onClick = { navigation.navigate("settings") { launchSingleTop = true } }) {
-                        Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings))
-                    }
-                }) {
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ContentType.entries.forEach { type ->
-                            NavigationCard(when (type) {
-                                ContentType.LIVE -> R.drawable.ic_live_tv
-                                ContentType.MOVIE -> R.drawable.ic_movie
-                                ContentType.SERIES -> R.drawable.ic_series
-                            }, type.label(), onClick = { navigation.navigate("browse/${type.name}/root") })
-                        }
-                        NavigationCard(R.drawable.ic_calendar, stringResource(R.string.tv_guide), onClick = { navigation.navigate("guide_browse/root") })
-                        NavigationCard(R.drawable.ic_history, stringResource(R.string.watch_history), onClick = { navigation.navigate("history") })
-                        NavigationCard(R.drawable.ic_download, stringResource(R.string.downloads), onClick = { openDownloads(false) })
-                    }
+                val history by model.history.collectAsStateWithLifecycle()
+                RefreshWatchHistory(model)
+                HomeScreen(session.connection.name, history,
+                    browse = { navigation.navigate("browse/${it.name}/root") { launchSingleTop = true } },
+                    search = { navigation.navigate("search") { launchSingleTop = true } },
+                    settings = { navigation.navigate("settings") { launchSingleTop = true } },
+                    guide = { navigation.navigate("guide_browse/root") { launchSingleTop = true } },
+                    openHistory = { navigation.navigate("history") { launchSingleTop = true } },
+                    downloads = { openDownloads(false) },
+                    resume = { target -> playFromDetails(target, restart = false) { historySource(target) } })
+            }
+            composable("search") {
+                key(policy.revision) {
+                    val search: LibrarySearchViewModel = viewModel(key = "search:${policy.revision}", factory = viewModelFactory {
+                        initializer { LibrarySearchViewModel(repository, session.connection) }
+                    })
+                    LibrarySearchScreen(search, back = { navigation.popBackStack() }, openItem = ::openItem)
                 }
             }
             composable("settings") {
+                val volumeLeveling by container.playbackPreferences.volumeLevelingEnabled.collectAsStateWithLifecycle()
                 ScreenFrame(stringResource(R.string.settings), back = { navigation.popBackStack() }) {
                     SettingsScreen(account = { navigation.navigate("settings/account") }, server = { navigation.navigate("settings/server") },
                         parental = { navigation.navigate("settings/parental") }, viewing = { navigation.navigate("settings/viewing") },
-                        downloads = { openDownloads(true) })
+                        downloads = { openDownloads(true) }, volumeLevelingEnabled = volumeLeveling,
+                        onVolumeLevelingChange = container.playbackPreferences::setVolumeLevelingEnabled)
                 }
             }
             composable("settings/viewing") {
@@ -274,14 +211,8 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                 RefreshWatchHistory(model)
                 ScreenFrame(stringResource(R.string.watch_history), back = { navigation.popBackStack() }) {
                     WatchHistoryScreen(history, retry = { model.refreshHistory() }, play = { target ->
-                        startPlayback(target) {
-                            target.episode?.let { repository.episodeStream(session.connection, it) }
-                                ?: repository.stream(session.connection, target.item, liveFormat(session))
-                        }
-                    }, details = { target ->
-                        model.select(target.item)
-                        navigation.navigate("details/${target.item.type.name}/${Uri.encode(target.item.id)}")
-                    }, loadMore = model::loadMoreHistory)
+                        startPlayback(target) { historySource(target) }
+                    }, details = { openItem(it.item) }, loadMore = model::loadMoreHistory)
                 }
             }
             composable("browse/{type}/{category}") { entry ->
@@ -296,14 +227,7 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                         queryChanged = browser::setQuery, showAll = browser::showAll,
                         retryItems = browser::loadAllItems,
                         openCategory = { navigation.navigate("browse/${type.name}/${Uri.encode(it)}") },
-                        openItem = { item ->
-                            if (item.type == ContentType.LIVE) startPlayback(WatchTarget(item)) {
-                                repository.stream(session.connection, item, liveFormat(session))
-                            } else {
-                                model.select(item)
-                                navigation.navigate("details/${item.type.name}/${item.id}")
-                            }
-                        })
+                        openItem = ::openItem)
                 }
             }
             composable("guide_browse/{category}") { entry ->
@@ -373,7 +297,8 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
                     val target = model.watchTarget
                     val playback: PlaybackViewModel = viewModel(factory = viewModelFactory {
-                        initializer { PlaybackViewModel(ExoPlaybackEngine(context, source) {
+                        initializer { PlaybackViewModel(ExoPlaybackEngine(context, source,
+                            volumeLevelingEnabled = container.playbackPreferences.volumeLevelingEnabled.value) {
                             if (target != null) model.recordWatch(target, session)
                         }, landscape, startPositionMs = model.playbackStartMs,
                             onProgress = if (target != null && target.item.type != ContentType.LIVE) { progress ->
@@ -391,7 +316,8 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                     BackHandler(enabled = fullscreen) { changeFullscreen(false) }
                     ScreenFrame(source.title.ifBlank { stringResource(R.string.untitled) },
                         back = { navigation.popBackStack() }, showLanguage = false, fullscreen = fullscreen) {
-                        PlaybackScreen(playback, fullscreen, ::changeFullscreen, onGuide = target?.item
+                        PlaybackScreen(playback, fullscreen, ::changeFullscreen, title = source.title,
+                            leavePlayer = { navigation.popBackStack() }, onGuide = target?.item
                             ?.takeIf { it.type == ContentType.LIVE }?.let { channel -> {
                                 model.select(channel)
                                 if (navigation.previousBackStackEntry?.destination?.route == "guide/{id}") navigation.popBackStack()
@@ -415,16 +341,19 @@ internal fun ScreenFrame(title: String, back: (() -> Unit)? = null, showLanguage
     Scaffold(contentWindowInsets = if (immersive) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
         topBar = {
         if (!immersive) Column {
-            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp),
+            Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(
+                WindowInsetsSides.Horizontal + WindowInsetsSides.Top)).padding(horizontal = 12.dp).heightIn(min = 60.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 if (back != null) IconButton(onClick = back) {
                     Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.back))
                 }
-                Text(title, Modifier.weight(1f).padding(horizontal = 8.dp), style = MaterialTheme.typography.titleLarge, maxLines = 2)
+                if (showLanguage) ReceiverBrand(Modifier.padding(start = 4.dp).size(34.dp))
+                Text(title, Modifier.weight(1f).padding(horizontal = 8.dp).semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (showLanguage) LanguageSelector()
                 action()
             }
-            HorizontalDivider()
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         }
     }) { padding -> Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) { content() } }
 }
@@ -434,10 +363,16 @@ internal fun Loading() { Box(Modifier.fillMaxSize(), contentAlignment = Alignmen
 
 @Composable
 internal fun ErrorState(message: FailureReason, retry: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(message.localized(), color = MaterialTheme.colorScheme.error)
-        Button(onClick = retry) { Text(stringResource(R.string.retry)) }
+        PreferenceIcon(R.drawable.ic_info, MaterialTheme.colorScheme.error)
+        Text(message.localized(), Modifier.widthIn(max = 440.dp), textAlign = TextAlign.Center)
+        Button(onClick = retry) {
+            Icon(painterResource(R.drawable.ic_refresh), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.retry))
+        }
     }
 }
 

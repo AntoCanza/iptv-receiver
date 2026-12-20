@@ -56,14 +56,39 @@ class PlaybackDeviceChecks : Instrumentation() {
     private var screenSleep = false
     private var downloadPhase: String? = null
     private var pipPhase: String? = null
+    private var levelingPhase: String? = null
     private var engine: PlaybackEngine? = null
     private var server: ServerSocket? = null
     private var completed = 0
     private var stage = "starting"
-    override fun onCreate(arguments: Bundle?) { super.onCreate(arguments); real = arguments?.getString("real") == "true"; normalUi = arguments?.getString("normalUi") == "true"; displayOnly = arguments?.getString("displayOnly") == "true"; progressPhase = arguments?.getString("progressPhase"); uxPhase = arguments?.getString("uxPhase"); viewingPhase = arguments?.getString("viewingPhase"); screenSleep = arguments?.getString("screenSleep") == "true"; downloadPhase = arguments?.getString("downloadPhase"); pipPhase = arguments?.getString("pipPhase"); start() }
+    override fun onCreate(arguments: Bundle?) {
+        super.onCreate(arguments)
+        real = arguments?.getString("real") == "true"
+        normalUi = arguments?.getString("normalUi") == "true"
+        displayOnly = arguments?.getString("displayOnly") == "true"
+        progressPhase = arguments?.getString("progressPhase")
+        uxPhase = arguments?.getString("uxPhase")
+        viewingPhase = arguments?.getString("viewingPhase")
+        screenSleep = arguments?.getString("screenSleep") == "true"
+        downloadPhase = arguments?.getString("downloadPhase")
+        pipPhase = arguments?.getString("pipPhase")
+        levelingPhase = arguments?.getString("levelingPhase")
+        start()
+    }
     override fun onStart() {
         val result = Bundle()
         try {
+            if (levelingPhase != null) {
+                val phase = checkNotNull(levelingPhase)
+                if (phase != "pcm") levelingChecks(phase)
+                if (phase == "verify" || phase == "pcm") {
+                    val fixture = LevelingDeviceChecks(targetContext, ::onMain, { waitUntil(condition = it) }, ::status, ::passed)
+                    fixture.run(startMediaFixture(fixture.wav))
+                }
+                result.putString("result", "PASS; completed=$completed; leveling phase=$levelingPhase")
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             if (pipPhase != null) {
                 PictureInPictureDeviceChecks(this, ::status, ::passed).run(checkNotNull(pipPhase), real)
                 result.putString("result", "PASS; completed=$completed; PiP phase=$pipPhase")
@@ -88,12 +113,14 @@ class PlaybackDeviceChecks : Instrumentation() {
                 finish(Activity.RESULT_OK, result)
                 return
             }
-            val fixture = if (viewingPhase == "ui" || screenSleep) startMediaFixture() else null
+            val demo = viewingPhase == "ui" || viewingPhase == "dashboard" || viewingPhase == "portrait"
+            val fixture = if (demo || screenSleep) startMediaFixture() else null
             val intent = Intent(targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             if (fixture != null) intent.putExtra("store_preview", true).putExtra("preview_fixture_port", android.net.Uri.parse(fixture).port)
             activity = startActivitySync(intent) as MainActivity
             if (!screenSleep) onMain { activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
             if (screenSleep) screenSleepChecks(checkNotNull(fixture))
+            else if (viewingPhase == "dashboard" || viewingPhase == "portrait") dashboardChecks(viewingPhase == "portrait")
             else if (viewingPhase == "ui") viewingUiChecks()
             else if (uxPhase != null) { check(real); usabilityChecks(checkNotNull(uxPhase)) }
             else if (progressPhase != null) when (progressPhase) {
@@ -107,6 +134,12 @@ class PlaybackDeviceChecks : Instrumentation() {
             result.putString("result", "PASS; completed=$completed; real=$real")
             finish(Activity.RESULT_OK, result)
         } catch (error: Throwable) {
+            if (levelingPhase != null) {
+                val location = error.stackTrace.firstOrNull { it.className.startsWith("io.github.antocanza.iptvreceiver") }
+                result.putString("result", "FAIL; completed=$completed; type=${error.javaClass.simpleName}; method=${location?.methodName}; line=${location?.lineNumber}")
+                finish(Activity.RESULT_CANCELED, result)
+                return
+            }
             val root = uiAutomation.rootInActiveWindow
             status("active UI package=${root?.packageName}; children=${root?.childCount}")
             runCatching { java.io.FileOutputStream(java.io.File(targetContext.getExternalFilesDir(null), "device-check-failure.png")).use { uiAutomation.takeScreenshot()?.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
@@ -121,7 +154,7 @@ class PlaybackDeviceChecks : Instrumentation() {
             result.putString("result", "FAIL; completed=$completed; type=${error.javaClass.simpleName}; method=${location?.methodName}; line=${location?.lineNumber}")
             finish(Activity.RESULT_CANCELED, result)
         } finally {
-            runCatching { onMain { engine?.release(); engine = null; activity.requestedOrientation = -1 } }
+            runCatching { onMain { engine?.release(); engine = null; if (::activity.isInitialized) activity.requestedOrientation = -1 } }
             runCatching { server?.close() }
         }
     }
@@ -258,6 +291,8 @@ class PlaybackDeviceChecks : Instrumentation() {
     }
     private fun label(id: Int) = activity.getString(id)
     private fun nodes(): List<AccessibilityNodeInfo> {
+        // The automation cache can retain outgoing Compose nodes after rotation or a route transition.
+        if (android.os.Build.VERSION.SDK_INT >= 34) uiAutomation.clearCache()
         val found = mutableListOf<AccessibilityNodeInfo>()
         fun visit(node: AccessibilityNodeInfo?, depth: Int) {
             if (node == null || depth > 40 || found.size > 5000) return
@@ -782,10 +817,48 @@ class PlaybackDeviceChecks : Instrumentation() {
         check(successful >= 5)
         check(!archiveAvailable || archiveTested)
     }
-    private fun startMediaFixture(): String {
+    private fun levelingChecks(phase: String) {
+        require(phase in setOf("disable", "enable", "verify"))
+        val intent = Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra("store_preview", true)
+        activity = startActivitySync(intent) as MainActivity
+        onMain { activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        homeReady()
+        click(label(R.string.settings))
+        val prefs = (targetContext.applicationContext as ReceiverApplication).playbackPreferences
+        val title = label(R.string.settings_volume_leveling)
+        fun switch(): AccessibilityNodeInfo? {
+            var node = nodes().firstOrNull { it.text?.contains(title) == true || it.contentDescription == title }
+            while (node != null && !node.isCheckable) node = node.parent
+            return node
+        }
+        fun waitForSwitch(condition: (AccessibilityNodeInfo) -> Boolean) {
+            val timeout = SystemClock.elapsedRealtime() + 10_000
+            while (SystemClock.elapsedRealtime() < timeout) {
+                if (switch()?.let(condition) == true) return
+                SystemClock.sleep(150)
+            }
+            error("Volume leveling switch not ready")
+        }
+        waitForSwitch { true }
+        val row = checkNotNull(switch())
+        row.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+        val expected = phase != "enable"
+        waitForSwitch { it.isVisibleToUser && it.isChecked == expected }
+        check(prefs.volumeLevelingEnabled.value == expected)
+        passed("Settings switch after cold start: enabled=$expected")
+        if (phase != "verify") {
+            check(checkNotNull(switch()).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            waitForSwitch { prefs.volumeLevelingEnabled.value != expected && it.isChecked == !expected }
+            passed("Settings switch changed to ${!expected}")
+        }
+    }
+
+    private fun startMediaFixture(audio: ByteArray? = null): String {
         val socket = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1")); server = socket
-        val pcm = ByteArray(120 * 8000 * 2)
-        val wav = ByteBuffer.allocate(44 + pcm.size).order(ByteOrder.LITTLE_ENDIAN).apply {
+        val pcm = ByteArray(if (audio == null) 120 * 8000 * 2 else 0)
+        val wav = audio ?: ByteBuffer.allocate(44 + pcm.size).order(ByteOrder.LITTLE_ENDIAN).apply {
             put("RIFF".toByteArray()); putInt(36 + pcm.size); put("WAVEfmt ".toByteArray()); putInt(16); putShort(1); putShort(1)
             putInt(8000); putInt(16000); putShort(2); putShort(16); put("data".toByteArray()); putInt(pcm.size); put(pcm)
         }.array()
@@ -848,6 +921,136 @@ class PlaybackDeviceChecks : Instrumentation() {
         check(!visible(label(R.string.player_subtitles)))
         passed("subtitle control hidden when tracks disappear")
         onMain { player.release(); engine = null }; server?.close()
+    }
+
+    /** Display checks with a local catalog, silent seekable WAV and only the demo account's history. */
+    private fun dashboardChecks(portrait: Boolean) = runBlocking {
+        check(!real)
+        val catalog = checkNotNull(StorePreview.create(activity.intent)).first
+        val app = targetContext.applicationContext as ReceiverApplication
+        lateinit var model: ReceiverViewModel
+        onMain {
+            activity.requestedOrientation = if (portrait) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            model = ViewModelProvider.create(activity)["store-preview", ReceiverViewModel::class]
+        }
+        fun back() {
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            SystemClock.sleep(500)
+        }
+        fun capture(name: String) {
+            SystemClock.sleep(550)
+            check(uiAutomation.rootInActiveWindow?.packageName == targetContext.packageName)
+            val directory = targetContext.cacheDir
+            directory.resolve("dashboard-$name.png").outputStream().use {
+                checkNotNull(uiAutomation.takeScreenshot()).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+        val orientation = if (portrait) Configuration.ORIENTATION_PORTRAIT else Configuration.ORIENTATION_LANDSCAPE
+        waitUntil { activity.resources.configuration.orientation == orientation }
+        homeReady()
+        val connection = checkNotNull(model.state.value.session).connection
+        check(connection.serverUrl == "https://example.invalid")
+        val movies = catalog.items(connection, ContentType.MOVIE, null)
+        val show = catalog.items(connection, ContentType.SERIES, null)[1]
+        val episode = catalog.series(connection, show).episodes[2]
+        val targets = listOf(WatchTarget(movies[0]), WatchTarget(show, episode), WatchTarget(movies[2]))
+        try {
+            app.watchHistoryStore.clear(connection)
+            app.playbackProgressStore.clear(connection)
+            targets.reversed().forEachIndexed { index, target ->
+                app.watchHistoryStore.record(connection, target)
+                app.playbackProgressStore.save(connection, target, PlaybackProgress((index + 1) * 25_000L, 120_000L))
+            }
+            model.refreshHistory().join()
+            waitUi(label(R.string.continue_watching))
+            if (portrait) {
+                waitUi(label(R.string.downloads))
+                capture("portrait")
+                click(label(R.string.series))
+                click("Featured series")
+                click(show.title)
+                waitUi(activity.getString(R.string.watch_continue_episode, 1, 3))
+                capture("portrait-series")
+                passed("portrait home, category navigation and episode details")
+                return@runBlocking
+            }
+            listOf(R.string.movies, R.string.series, R.string.live_tv, R.string.tv_guide, R.string.watch_history,
+                R.string.downloads, R.string.settings).forEach { check(visible(label(it))) }
+            capture("home")
+            passed("all six destinations, settings and active resume shelf in landscape")
+            click(label(R.string.settings))
+            waitUi(label(R.string.settings_volume_leveling))
+            check(visible(label(R.string.parental_controls)))
+            capture("settings")
+            click(label(R.string.downloads))
+            waitUi(label(R.string.download_folder))
+            back()
+            waitUi(label(R.string.settings_volume_leveling))
+            back()
+            homeReady()
+            passed("download settings returns to the originating preferences")
+            click(if (visible(label(R.string.search_everything))) label(R.string.search_everything) else label(R.string.home_search))
+            waitUi(label(R.string.all_types))
+            val input = nodes().first { it.isEditable }
+            check(input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Orbit")
+            }))
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ENTER)
+            fun awaitResults(count: Int) {
+                repeat(50) {
+                    if (nodes().count { it.text?.toString() == show.title && it.isVisibleToUser } == count) return
+                    SystemClock.sleep(150)
+                }
+                error("Unexpected number of visible fixture results")
+            }
+            awaitResults(3)
+            capture("search")
+            click(label(R.string.series))
+            awaitResults(1)
+            click(show.title)
+            waitUi(activity.getString(R.string.watch_continue_episode, 1, 3))
+            capture("series")
+            back()
+            waitUi(label(R.string.all_types))
+            check(visible(show.title))
+            back()
+            homeReady()
+            passed("search combines all three catalogs, filters to series and preserves the result on return")
+            click(label(R.string.tv_guide))
+            click("Discover")
+            click(movies.first().title)
+            waitUi(label(R.string.guide_now))
+            capture("guide")
+            click(label(R.string.guide_show_past))
+            waitUi("Coastal walks")
+            repeat(3) { back() }
+            homeReady()
+            passed("live guide separates current and upcoming programmes from past entries")
+            click(movies.first().title)
+            waitUntil { view()?.player?.isPlaying == true && checkNotNull(view()?.player).currentPosition in 74_000..90_000 }
+            onMain { view()?.player?.pause(); view()?.showController() }
+            waitUi(label(R.string.player_speed))
+            capture("controls")
+            click(label(R.string.player_speed))
+            click("1.25 ×")
+            waitUntil { view()?.player?.playbackParameters?.speed == 1.25f }
+            click(label(R.string.back))
+            homeReady()
+            passed("one tap on Home resumes at 75 seconds and speed selection reaches the native player")
+            click(label(R.string.watch_history))
+            waitUi(show.title)
+            capture("history")
+            click(show.title)
+            waitUi(label(R.string.resume_title))
+            back()
+            back()
+            homeReady()
+            passed("history resume dialog can be cancelled without starting playback")
+        } finally {
+            app.watchHistoryStore.clear(connection)
+            app.playbackProgressStore.clear(connection)
+        }
     }
 
     private fun viewingUiChecks() = runBlocking {
@@ -926,12 +1129,14 @@ class PlaybackDeviceChecks : Instrumentation() {
             click(activity.getString(R.string.watch_resume_at, "1:00"))
             waitUntil { view()?.player?.isPlaying == true && checkNotNull(view()?.player).currentPosition in 59_000..80_000 }
             onMain { view()?.player?.pause() }
-            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            click(label(R.string.back))
+            waitUntil { view() == null }
             waitUi(title.title)
             scroll(label(R.string.restart_action)); click(label(R.string.restart_action))
             waitUntil { view()?.player?.isPlaying == true }
             onMain { check(checkNotNull(view()?.player).currentPosition < 8_000); view()?.player?.pause() }
-            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            click(label(R.string.back))
+            waitUntil { view() == null }
             waitUi(title.title)
             scroll(label(R.string.watch_mark_watched)); click(label(R.string.watch_mark_watched))
             waitUi(label(R.string.watch_again))
@@ -954,7 +1159,8 @@ class PlaybackDeviceChecks : Instrumentation() {
             scroll(activity.getString(R.string.watch_resume_at, "0:30")); click(activity.getString(R.string.watch_resume_at, "0:30"))
             waitUntil { view()?.player?.isPlaying == true && checkNotNull(view()?.player).currentPosition in 29_000..50_000 }
             onMain { view()?.player?.pause() }
-            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            click(label(R.string.back))
+            waitUntil { view() == null }
             waitUi(show.title)
             val markEpisode = activity.getString(R.string.action_for_title, label(R.string.watch_mark_watched), episodes[2].title)
             activateNamedAction(markEpisode)

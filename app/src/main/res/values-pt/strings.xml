@@ -79,6 +79,8 @@
   <string name="account_trial">Conta de teste</string>
   <string name="account_active">Conta ativa</string>
   <string name="settings">Definições</string>
+  <string name="settings_volume_leveling">Nivelamento do volume</string>
+  <string name="settings_volume_leveling_help">Reduz as variações bruscas de volume entre os diálogos e as cenas mais ruidosas.</string>
   <string name="settings_account">Conta</string>
   <string name="settings_server">Informações do servidor</string>
   <string name="settings_address">Endereço</string>
@@ -225,4 +227,20 @@
   <string name="player_pip_back">Recuar 10 segundos</string>
   <string name="player_pip_forward">Avançar 10 segundos</string>
   <string name="player_pause">Pausa</string>
+  <string name="catalog_categories">Categorias</string>
+  <string name="guide_upcoming">Agora e a seguir</string>
+  <string name="details_episodes">Episódios</string>
+  <string name="details_about">Sobre</string>
+  <string name="player_buffering">A carregar vídeo…</string>
+  <string name="player_reconnecting">A restabelecer a ligação…</string>
+  <string name="settings_preferences">Preferências da aplicação</string>
+  <string name="settings_account_privacy">Conta e privacidade</string>
+  <string name="continue_watching">Continuar a ver</string>
+  <string name="home_search">Pesquisar</string>
+  <string name="search_everything">Pesquisar canais, filmes e séries</string>
+  <string name="all_types">Tudo</string>
+  <string name="login_title">Ligar ao seu fornecedor</string>
+  <string name="connecting">A ligar…</string>
+  <string name="previous_titles">Títulos anteriores</string>
+  <string name="next_titles">Títulos seguintes</string>
 </resources>

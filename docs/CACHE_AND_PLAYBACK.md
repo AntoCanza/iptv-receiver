@@ -6,6 +6,14 @@ Each player navigation entry owns one PlaybackViewModel and ExoPlayer, built wit
 
 Landscape automatically hides the header and system bars. The player fullscreen button can request landscape; exit/Back releases that request and returns to the device's orientation policy. Synchronizing Media3's icon temporarily disconnects its listener, because Media3 also emits the fullscreen callback for programmatic state changes.
 
+## Volume leveling
+
+With leveling enabled, `ExoPlaybackEngine` selects `LevelingRenderersFactory` for both network and local media. The Media3 sink supplies interleaved PCM16 to a separate `VolumeLevelingAudioProcessor` per session. Float output and audio offload bypass that chain and stay disabled. For clear compressed audio the sink prefers decoding to PCM when a compatible decoder and PCM output are available. Direct-only routes keep their original audio. Turning leveling off selects the normal ExoPlayer configuration at the next player creation.
+
+The leveler measures channel-averaged power in a centered triangular window spanning 100 ms. Two rolling averages require constant work per frame. A shared gain preserves the channel balance and brings active passages toward −28 dBFS RMS at a 48:1 compression ratio. Positive gain is limited to 14 dB. It fades in between −55 and −44 dBFS to avoid amplifying very low background levels. The target is a maximum 2 dB spread across 400 ms RMS windows of continuous active audio. Silence, pauses, very quiet passages and individual sample peaks are outside that target.
+
+The leveler buffers 50 ms for its centered measurement. A separate limiter looks ahead another 5 ms and caps digital sample peaks at −9 dBFS with a 32 ms release. Android's system volume is unchanged. At end of stream the processor emits its delayed frames after the sink consumes the previous output. A seek or stream flush discards pending samples and resets both stages. Rotation and picture-in-picture keep the same player.
+
 ## Picture-in-picture
 
 `MainActivity` declares native PiP support and handles orientation, screen-size and layout configuration changes. `PlaybackPictureInPicture` binds the current `PlaybackViewModel` and video view; streaming and downloaded playback share this integration. Android owns window positioning, edge snapping, supported sizes and resizing gestures. The app supplies the video bounds for transitions and a bounded aspect ratio derived from video dimensions, pixel shape and the selected display override. Pinching changes window size, not the video aspect setting. Invalid or extreme stream dimensions are normalized before building the system parameters. PiP hides the header, normal controls and dialogs while retaining video and subtitles.

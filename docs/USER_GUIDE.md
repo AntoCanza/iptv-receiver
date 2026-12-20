@@ -1,6 +1,6 @@
 # IPTV Receiver user guide
 
-This guide describes Android **0.1.16 (versionCode 17)** for phones and tablets running Android 8.0 or later. Android TV, Windows, LG webOS and Samsung Tizen apps remain planned. The app requires your own Xtream-compatible provider account and supplies no channels, subscriptions or media.
+This guide describes Android **0.1.19 (versionCode 20)** for phones and tablets running Android 8.0 or later. Android TV, Windows, LG webOS and Samsung Tizen apps remain planned. The app requires your own Xtream-compatible provider account and supplies no channels, subscriptions or media.
 
 ## Install or update
 
@@ -20,18 +20,22 @@ HTTP works automatically for account, media and artwork requests. Prefer HTTPS w
 
 ## Browse and search
 
-Home opens **Live TV**, **Movies**, **Series**, **TV guide**, **Watch history** and **Downloads**, with a separate **Settings** action.
+Choose **Live TV**, **Movies** or **Series** on Home to browse. **TV guide**, **Watch history** and **Downloads** are just below. The gear opens **Settings**.
+
+Use the magnifying glass on Home to search channels, movies and series together. Tap a type to narrow the results or select **All** to bring the other types back. On the first search, results appear as each catalog loads. If one section fails, you can retry it while keeping the other results.
+
+**Continue watching** appears when recent history contains unfinished movies or episodes. Tap a card to resume immediately. Swipe sideways to see more. For a series, Home considers the most recently played episode. To start over, review older entries or choose another episode, open **Watch history** or the title’s details.
 
 - At a content section's root, search or choose its all-content option to load titles across the connected account's categories. Inside a category, search stays within that category. Separate accounts are not combined.
 - Search uses available title, year and genre metadata. Relevance puts exact titles first unless you explicitly choose another sort. Provider order, title, newest and rating sorts and genre filters use available listing fields; missing values remain unknown.
-- Movies open details with a Play action. Series open a season picker and episode list. Descriptions, credits, artwork, runtimes and trailers depend on provider metadata. Trailers open externally after a tap.
+- Movies open details with a Play action. In a series, use **Episodes** for the season picker and individual playback controls, or **About** for the description and credits. Artwork, runtimes and trailers depend on provider metadata. Trailers open externally after a tap.
 - Query, filters and scroll position survive returning from details or playback during the session. Catalogs are held in memory and may need downloading again after reopening the app; there is no durable catalog cache yet.
 
 Large-font or short-window layouts use compact rows and scrolling controls. Long-press utility icons for help. Provider titles and descriptions keep their original language.
 
 ## Playback controls
 
-Tap the player to show its controls. Fullscreen uses landscape; Back exits fullscreen before leaving playback. Rotation retains the current playback session. A visible picture-in-picture window keeps playing; closing it or locking the phone pauses it, and leaving the player releases it.
+Tap the player to show its controls. The clock changes playback speed. In fullscreen, the arrow in the upper corner returns directly to the previous screen. The Android Back gesture exits fullscreen first. Rotation retains the current playback session. A visible picture-in-picture window keeps playing. Closing it or locking the phone pauses playback.
 
 The screen stays awake while media plays. Pausing, stopping, finishing or a playback failure lets Android turn the display off after its normal inactivity timeout. Brief buffering and live reconnects keep it awake for up to one minute; exhausted retries release it sooner. Touching or operating the app resets Android's inactivity timer. No setting or extra permission is needed, and the app does not change your device's screen timeout.
 
@@ -40,6 +44,14 @@ Display settings offer **Fit**, **Zoom** and **Stretch**, separately from **Auto
 The subtitle icon appears when text tracks are available and includes **Off**. Audio selection appears for multiple audio tracks. Stream information shows reported formats and timeline values; unknown values stay unknown. Track availability depends on the actual stream, and a listed subtitle track may not carry visible cues. Display choices do not change source resolution or bitrate.
 
 Live playback prefers provider-advertised HLS, buffers ahead and retries temporary interruptions. This can delay startup and place viewing behind the broadcast. Persistent errors expose Retry; rejected access, certificate errors and unsupported decoding require resolving the underlying issue. See [playback behavior](CACHE_AND_PLAYBACK.md) for exact recovery limits.
+
+## Volume leveling
+
+**Settings → Volume leveling** is on by default. It brings quiet speech up and softens louder passages, such as shouting, music and sudden effects. It aims to keep sustained sounds within about 2 dB of one another while preserving silence and pauses. Very faint sounds can still be quieter. The app leaves your device volume unchanged.
+
+The switch applies to the next playback of live TV, replays, movies, episodes and downloads. It stays in effect in picture-in-picture. Turn it off for the original mix. The app remembers your choice on this device across restarts and sign-outs.
+
+Some audio formats can only be sent directly to an external receiver. When that happens, the receiver plays the original audio and the app cannot level it.
 
 ## Picture-in-picture
 
@@ -122,13 +134,13 @@ Watch state is saved to the same account-scoped database used for streaming. A m
 
 ## TV guide and replay
 
-Open **TV guide** from Home, or use the guide action for the current live channel. Browse/search current, upcoming and past programmes; times use the device's zone and interface language. Overlapping provider entries are flagged as conflicts.
+Open **TV guide** from Home, or use the guide action for the current live channel. Choose **Now and next** or **Past programmes** and search by programme name. The guide groups listings by local date and highlights the current programme when the schedule is unambiguous. Overlapping provider entries are flagged as conflicts.
 
 Replay appears only for ended programmes whose channel and programme advertise an eligible archive within the provider's retention window. The provider supplies the schedule and archive media, so availability and programme identity can vary. Opening the guide from a live player closes that player before another stream starts. A simultaneous multi-channel grid and XMLTV import remain planned.
 
 ## Settings, parental controls and reminders
 
-Settings contains account details/logout, server information, language, parental controls and viewing-data clearing. Connection counts and server clock are snapshots from sign-in. Language follows the device by default, with English fallback and ten explicit choices; Android 13+ also offers per-app language settings.
+Under **App preferences**, change volume leveling, language and download preferences. **Account and privacy** contains account details, sign-out, server information, parental controls and viewing-data clearing. Connection counts and server clock are snapshots from sign-in. Language follows the device by default, with English fallback and ten explicit choices. Android 13+ also offers per-app language settings.
 
 Adult content is blocked by default, even before a parental password is created. The protected panel lets you create/change a password and block additional categories. Unlocking the panel does not disable the content restrictions. Classification uses provider metadata and recognizable labels; manually lock categories when necessary.
 

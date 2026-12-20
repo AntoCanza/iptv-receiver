@@ -1,18 +1,21 @@
 package io.github.antocanza.iptvreceiver.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -31,6 +34,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -60,6 +64,16 @@ class GuideViewModel(private val repository: CatalogRepository, private val conn
     }
 }
 
+/** Group by the viewer's date while preserving the original programme for catch-up requests. */
+internal fun guideDays(programmes: List<Programme>, showPast: Boolean, now: Long, query: String,
+    zone: ZoneId): Map<LocalDate, List<Programme>> {
+    val search = query.trim()
+    return programmes.filter { (if (showPast) it.endsAtSeconds <= now else it.endsAtSeconds > now) &&
+        (search.isEmpty() || it.title.contains(search, ignoreCase = true)) }
+        .let { if (showPast) it.sortedByDescending(Programme::startsAtSeconds) else it }
+        .groupBy { Instant.ofEpochSecond(it.startsAtSeconds).atZone(zone).toLocalDate() }
+}
+
 @Composable
 fun ProgrammeGuideScreen(model: GuideViewModel, channel: CatalogItem, watchLive: () -> Unit, replay: (Programme) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -67,59 +81,142 @@ fun ProgrammeGuideScreen(model: GuideViewModel, channel: CatalogItem, watchLive:
     LaunchedEffect(Unit) { while (isActive) { now = System.currentTimeMillis() / 1000; delay(30_000) } }
     var showPast by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    val programmes = state.programmes.filter { (if (showPast) it.endsAtSeconds <= now else it.endsAtSeconds > now) &&
-        (query.isBlank() || it.title.contains(query, ignoreCase = true)) }
-        .let { if (showPast) it.sortedByDescending(Programme::startsAtSeconds) else it }
+    val locale = LocalConfiguration.current.locales[0]
+    val zone = ZoneId.systemDefault()
+    val date = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
+    val time = remember(locale, zone) { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).withZone(zone) }
+    val schedule = remember(state.programmes, showPast, now, query, zone) {
+        guideDays(state.programmes, showPast, now, query, zone)
+    }
     val conflicting = remember(state.programmes) { hasProgrammeOverlaps(state.programmes) }
-    val current = unambiguousCurrentProgramme(state.programmes, now)
+    val current = remember(state.programmes, now) { unambiguousCurrentProgramme(state.programmes, now) }
+    val list = rememberSaveable(query, showPast, saver = LazyListState.Saver) { LazyListState() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
-    val locale = LocalConfiguration.current.locales[0]
-    val date = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).withZone(ZoneId.systemDefault()) }
-    val time = remember(locale) { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).withZone(ZoneId.systemDefault()) }
-    LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item(key = "tools") {
-            Row {
-                ActionIcon(R.drawable.ic_play, stringResource(R.string.guide_watch_live)) { keyboard?.hide(); focus.clearFocus(); watchLive() }
-                ActionIcon(R.drawable.ic_refresh, stringResource(R.string.guide_refresh), onClick = model::load)
-                ActionIcon(R.drawable.ic_history, stringResource(R.string.guide_show_past), selected = showPast) { showPast = !showPast }
+    fun finishSearch() { keyboard?.hide(); focus.clearFocus() }
+    val density = LocalDensity.current
+    val inlineTools = density.fontScale > 1.4f || with(density) { LocalWindowInfo.current.containerSize.height.toDp() < 480.dp }
+    BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
+        val wide = maxWidth >= 780.dp && density.fontScale <= 1.3f
+        val expandedRows = maxWidth >= 590.dp && density.fontScale <= 1.3f
+        val inset = if (wide) 20.dp else 12.dp
+        val tabs: @Composable (Modifier) -> Unit = { modifier ->
+            BrowseTabs(stringResource(R.string.guide_upcoming), stringResource(R.string.guide_show_past),
+                showPast, modifier) { finishSearch(); showPast = it }
+        }
+        val live: @Composable (Modifier) -> Unit = { modifier ->
+            WatchLiveButton(modifier) { finishSearch(); watchLive() }
+        }
+        val tools: @Composable () -> Unit = {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BrowseSearchField(query, { query = it }, stringResource(R.string.guide_search), Modifier.weight(1f))
+                if (wide) {
+                    tabs(Modifier.weight(1.1f))
+                    live(Modifier.widthIn(max = 180.dp))
+                }
+                ActionIcon(R.drawable.ic_refresh, stringResource(R.string.guide_refresh)) { finishSearch(); model.load() }
             }
         }
-        item(key = "search") {
-            OutlinedTextField(query, { query = it }, label = { Text(stringResource(R.string.guide_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
-                trailingIcon = { if (query.isNotEmpty()) ActionIcon(R.drawable.ic_close, stringResource(R.string.clear_search)) { query = "" } },
-                singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
-                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); focus.clearFocus() }))
-        }
-        if (state.busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-        state.error?.let { failure -> item { Text(failure.localized(), color = MaterialTheme.colorScheme.error) } }
-        if (conflicting) item(key = "schedule-conflict") { Text(stringResource(R.string.guide_schedule_conflict), style = MaterialTheme.typography.bodySmall) }
-        if (!state.busy && state.error == null && programmes.isEmpty()) item { Text(stringResource(R.string.guide_empty), Modifier.padding(12.dp)) }
-        items(programmes, key = { "${it.startsAtSeconds}:${it.endsAtSeconds}" }) { programme ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(date.format(Instant.ofEpochSecond(programme.startsAtSeconds)) + " · " +
-                        time.format(Instant.ofEpochSecond(programme.startsAtSeconds)) + " – " + time.format(Instant.ofEpochSecond(programme.endsAtSeconds)),
-                        style = MaterialTheme.typography.labelLarge)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(programme.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        if (programme.canReplay(state.channel ?: channel, now)) ActionIcon(R.drawable.ic_play,
-                            stringResource(R.string.action_for_title, stringResource(R.string.guide_replay), programme.title)) {
-                            keyboard?.hide(); focus.clearFocus(); replay(programme)
+        Column(Modifier.fillMaxSize()) {
+            if (!inlineTools) Box(Modifier.padding(horizontal = inset, vertical = 4.dp)) { tools() }
+            LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list,
+                contentPadding = PaddingValues(start = inset, end = inset, top = 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (inlineTools) item(key = "tools") { tools() }
+                if (!wide) item(key = "navigation") {
+                    if (expandedRows) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            tabs(Modifier.weight(1f))
+                            live(Modifier.widthIn(max = 180.dp))
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            tabs(Modifier.fillMaxWidth())
+                            live(Modifier.fillMaxWidth())
                         }
                     }
-                    if (programme == current) Text(stringResource(R.string.guide_now), style = MaterialTheme.typography.labelMedium)
-                    if (programme.description.isNotBlank()) {
-                        var expanded by rememberSaveable(programme.id) { mutableStateOf(false) }
-                        var overflows by remember(programme.id) { mutableStateOf(false) }
-                        Text(programme.description, maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyMedium, onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow })
-                        if (expanded || overflows) ActionIcon(if (expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more,
-                            stringResource(if (expanded) R.string.metadata_show_less else R.string.metadata_read_more)) { expanded = !expanded }
+                }
+                if (state.busy) item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                state.error?.let { failure -> item(key = "error") {
+                    Text(failure.localized(), color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = model::load) { Text(stringResource(R.string.retry)) }
+                } }
+                if (conflicting) item(key = "schedule-conflict") {
+                    Text(stringResource(R.string.guide_schedule_conflict), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (!state.busy && state.error == null && schedule.isEmpty()) item(key = "empty") {
+                    Text(stringResource(R.string.guide_empty), Modifier.padding(vertical = 20.dp))
+                }
+                schedule.forEach { (day, programmes) ->
+                    item(key = "day:$day") {
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(painterResource(R.drawable.ic_calendar), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.secondary)
+                            Text(date.format(day), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.secondary)
+                            HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                    }
+                    items(programmes, key = { "${it.startsAtSeconds}:${it.endsAtSeconds}" }) { programme ->
+                        ProgrammeCard(programme, time, expandedRows, now, programme == current,
+                            programme.canReplay(state.channel ?: channel, now)) {
+                            finishSearch()
+                            replay(programme)
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WatchLiveButton(modifier: Modifier, watchLive: () -> Unit) {
+    Button(onClick = watchLive, modifier = modifier.heightIn(min = 48.dp)) {
+        Icon(painterResource(R.drawable.ic_play), null, Modifier.size(20.dp))
+        Text(stringResource(R.string.guide_watch_live), Modifier.padding(start = 8.dp))
+    }
+}
+
+@Composable
+private fun ProgrammeCard(programme: Programme, time: DateTimeFormatter, wide: Boolean,
+    now: Long, current: Boolean, canReplay: Boolean, replay: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val times = time.format(Instant.ofEpochSecond(programme.startsAtSeconds)) + " – " +
+        time.format(Instant.ofEpochSecond(programme.endsAtSeconds))
+    val clock: @Composable () -> Unit = {
+        Text(times, style = MaterialTheme.typography.labelLarge, color = if (current) colors.primary else colors.onSurfaceVariant)
+        if (current) {
+            Text(stringResource(R.string.guide_now), style = MaterialTheme.typography.titleSmall, color = colors.primary)
+            LinearProgressIndicator(progress = {
+                ((now - programme.startsAtSeconds).toFloat() / (programme.endsAtSeconds - programme.startsAtSeconds)).coerceIn(0f, 1f)
+            }, modifier = Modifier.fillMaxWidth())
+        }
+    }
+    val replayAction: @Composable () -> Unit = {
+        if (canReplay) {
+            val label = stringResource(R.string.guide_replay)
+            val description = stringResource(R.string.action_for_title, label, programme.title)
+            FilledTonalButton(onClick = replay, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.widthIn(max = 194.dp).heightIn(min = 48.dp).semantics { contentDescription = description }) {
+                Icon(painterResource(R.drawable.ic_play), null, Modifier.size(18.dp))
+                Text(label, Modifier.padding(start = 6.dp))
+            }
+        }
+    }
+    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+        border = if (current) BorderStroke(1.dp, colors.primary) else null,
+        colors = CardDefaults.cardColors(containerColor = if (current) colors.surfaceContainerHigh else colors.surfaceContainer)) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (wide) Column(Modifier.width(150.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { clock() }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!wide) clock()
+                Text(programme.title.ifBlank { stringResource(R.string.untitled) }, style = MaterialTheme.typography.titleMedium)
+                if (!wide) replayAction()
+                if (programme.description.isNotBlank()) Synopsis(programme.description, collapsedLines = 2)
+            }
+            if (wide) replayAction()
         }
     }
 }

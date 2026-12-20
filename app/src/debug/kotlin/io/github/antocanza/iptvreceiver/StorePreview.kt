@@ -44,6 +44,19 @@ private class DemoCatalog(private val fixturePort: Int? = null) : CatalogReposit
             imageUrls = listOf("file:///android_asset/demo/poster-${(it - 1) % 6}.svg"), durationSeconds = 2820) },
         metadata = item.metadata.copy(durationSeconds = 2820), imageUrls = item.artworkUrls,
         seasons = listOf(Season(1, "Season 1", "The journey begins."), Season(2, "Season 2", "New horizons.")))
+    override suspend fun guide(connection: ProviderConnection, item: CatalogItem): List<Programme> {
+        val now = System.currentTimeMillis() / 1000
+        val start = now - now % 60 - 45 * 60
+        return listOf(
+            "Coastal walks" to "A walk among the dunes of a coastal reserve.",
+            "Blue horizons" to "A marine biologist follows a pod of dolphins into deeper water.",
+            "Life on the reef" to "An evening dive reveals a different side of the reef.",
+            "The island observatory" to "Tracking the night sky far from city lights.",
+        ).mapIndexed { index, (title, description) ->
+            val from = start + index * 1800L
+            Programme("demo-guide-$index", title, description, from, from + 1800, false, null)
+        }
+    }
     override fun stream(connection: ProviderConnection, item: CatalogItem, liveFormat: String): PlaybackSource = fixturePort?.let {
         PlaybackSource("http://127.0.0.1:$it/fixture.wav", item.title, item.type == ContentType.LIVE)
     } ?: throw ProviderException(FailureReason.UNAVAILABLE)

@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.antocanza.iptvreceiver"
         minSdk = 26
         targetSdk = 36
-        versionCode = 17
-        versionName = "0.1.16"
+        versionCode = 20
+        versionName = "0.1.19"
         testInstrumentationRunner = "io.github.antocanza.iptvreceiver.PlaybackDeviceChecks"
     }
 

@@ -25,7 +25,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 
 @androidx.annotation.OptIn(UnstableApi::class)
-class ExoPlaybackEngine(context: Context, source: PlaybackSource, localUri: Uri? = null, onFirstPlayback: () -> Unit = {}) : PlaybackEngine {
+class ExoPlaybackEngine(
+    context: Context,
+    source: PlaybackSource,
+    localUri: Uri? = null,
+    volumeLevelingEnabled: Boolean = true,
+    onFirstPlayback: () -> Unit = {},
+) : PlaybackEngine {
     override val isLive = source.isLive
     override val player: ExoPlayer
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -58,6 +64,9 @@ class ExoPlaybackEngine(context: Context, source: PlaybackSource, localUri: Uri?
             .setPrioritizeTimeOverSizeThresholdsForStreaming(false)
             .build() else DefaultLoadControl()
         player = ExoPlayer.Builder(context.applicationContext)
+            .apply {
+                if (volumeLevelingEnabled) setRenderersFactory(LevelingRenderersFactory(context.applicationContext))
+            }
             .setMediaSourceFactory(mediaSources)
             .setLoadControl(loadControl)
             .build().apply {

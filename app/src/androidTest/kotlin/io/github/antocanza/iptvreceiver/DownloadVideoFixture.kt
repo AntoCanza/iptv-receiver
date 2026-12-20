@@ -3,6 +3,7 @@ package io.github.antocanza.iptvreceiver
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.os.SystemClock
@@ -14,16 +15,22 @@ internal fun downloadVideoFixture(context: Context): ByteArray {
     val file = context.cacheDir.resolve("download-video-fixture.mp4")
     val width = 160
     val height = 96
-    val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+    // Some tablet hardware encoders reject small frame sizes. Match the complete fixture format.
+    val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+        setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+        setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
+        setInteger(MediaFormat.KEY_FRAME_RATE, 10)
+        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+    }
+    val encoderName = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        .filter { it.isEncoder && MediaFormat.MIMETYPE_VIDEO_AVC in it.supportedTypes }
+        .sortedByDescending { android.os.Build.VERSION.SDK_INT >= 29 && it.isSoftwareOnly }
+        .first { it.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).isFormatSupported(format) }.name
+    val encoder = MediaCodec.createByCodecName(encoderName)
     val muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
     var muxing = false
     try {
-        encoder.configure(MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
-            setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
-            setInteger(MediaFormat.KEY_FRAME_RATE, 10)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-        }, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         encoder.start()
         var frame = 0
         var sentEnd = false

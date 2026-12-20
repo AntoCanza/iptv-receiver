@@ -1,54 +1,39 @@
 package io.github.antocanza.iptvreceiver.ui
 
 import android.widget.Toast
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import io.github.antocanza.iptvreceiver.R
+import io.github.antocanza.iptvreceiver.data.PlaybackProgress
+import io.github.antocanza.iptvreceiver.data.WatchTarget
 import io.github.antocanza.iptvreceiver.model.CatalogItem
 import io.github.antocanza.iptvreceiver.model.ContentMetadata
 import io.github.antocanza.iptvreceiver.model.Episode
+import io.github.antocanza.iptvreceiver.model.Season
 import io.github.antocanza.iptvreceiver.model.artworkUrls
-import io.github.antocanza.iptvreceiver.data.WatchTarget
 
 @Composable
 internal fun DetailsScreen(
@@ -91,17 +76,35 @@ internal fun DetailsScreen(
             it.offset < listState.layoutInfo.viewportEndOffset && it.offset + it.size > listState.layoutInfo.viewportStartOffset
         }.mapTo(mutableSetOf()) { it.key }
     } }
-    Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp), state = listState,
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (movie != null && metadata.backdropUrls.isNotEmpty()) item(key = "backdrop") {
-                ProviderArtwork(metadata.backdropUrls, Modifier.clip(MaterialTheme.shapes.medium),
-                    visible = "backdrop" in visibleKeys, ratio = 2.4f)
+    val hasAbout = description.isNotBlank() || metadata.cast != null || metadata.director != null ||
+        metadata.country != null || metadata.trailerUrl != null || metadata.backdropUrls.isNotEmpty()
+    var about by rememberSaveable(item.id) { mutableStateOf(false) }
+    val showAbout = series == null || seasons.isEmpty() || (hasAbout && about)
+    val canPlay = progressReady && !progress.saving
+    val currentPoint = if (continuation != null) progress.entries[WatchTarget(item, continuation).key] else movieProgress
+    val primary: @Composable () -> Unit = {
+        if (movie != null || continuation != null) {
+            Button(onClick = {
+                if (movie != null) playMovie(movie.item, false)
+                else if (continuation != null) playEpisode(continuation, false)
+            }, enabled = canPlay, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Icon(painterResource(R.drawable.ic_play), null)
+                Text(watchPlayLabel(currentPoint), Modifier.padding(start = 8.dp))
             }
-            item(key = "heading") {
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    ProviderArtwork(poster, Modifier.width(104.dp).clip(MaterialTheme.shapes.medium),
-                        visible = "heading" in visibleKeys, ratio = 2f / 3)
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val scale = LocalDensity.current.fontScale
+        val wide = maxWidth >= 780.dp && maxHeight >= 360.dp && scale <= 1.35f
+        val small = maxWidth < 410.dp || scale > 1.3f
+        val overview: @Composable (Boolean) -> Unit = { visible ->
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    ProviderArtwork(poster, Modifier.width(if (small) 78.dp else if (wide) 118.dp else 108.dp)
+                        .clip(MaterialTheme.shapes.medium), visible = visible, ratio = 2f / 3,
+                        fallbackIcon = item.type.symbol())
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(title.ifBlank { stringResource(R.string.untitled) }, style = MaterialTheme.typography.titleLarge)
                         MetadataSummary(metadata, compact = series != null)
@@ -109,129 +112,191 @@ internal fun DetailsScreen(
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-            }
-            item(key = "watch-progress") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (progress.busy || progress.saving) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    if (progress.failed) {
-                        Text(stringResource(R.string.watch_progress_error), color = MaterialTheme.colorScheme.error)
-                        TextButton(onClick = retryProgress) { Text(stringResource(R.string.retry)) }
-                    } else if (progressReady && movie != null) {
-                        WatchProgressSummary(movieProgress)
-                        Row(Modifier.fillMaxWidth()) {
-                            if (movieProgress != null) TextButton(onClick = { playMovie(movie.item, true) },
-                                enabled = !progress.saving, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.restart_action)) }
-                            TextButton(onClick = { setWatched(null, movieProgress?.watched != true) },
-                                enabled = !progress.saving, modifier = Modifier.weight(1f)) {
-                                Text(stringResource(if (movieProgress?.watched == true) R.string.watch_mark_unwatched else R.string.watch_mark_watched))
-                            }
-                        }
-                    } else if (progressReady && continuation != null) {
-                        val point = progress.entries[WatchTarget(item, continuation).key]
-                        Card(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(stringResource(R.string.watch_continue_episode, continuation.season, continuation.number),
-                                    style = MaterialTheme.typography.titleMedium)
-                                Text(continuation.title, style = MaterialTheme.typography.bodyMedium)
-                                WatchProgressSummary(point)
-                                Button(onClick = { playEpisode(continuation, false) }, enabled = !progress.saving, modifier = Modifier.fillMaxWidth()) {
-                                    Icon(painterResource(R.drawable.ic_play), contentDescription = null)
-                                    Text(watchPlayLabel(point), Modifier.padding(start = 8.dp))
-                                }
-                            }
+                if (progress.busy || progress.saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (progress.failed) {
+                    Text(stringResource(R.string.watch_progress_error), color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = retryProgress) { Text(stringResource(R.string.retry)) }
+                } else if (progressReady && movie != null) {
+                    WatchProgressSummary(movieProgress)
+                } else if (progressReady && continuation != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (progress.entries.isEmpty()) {
+                            Text(stringResource(R.string.season_number, continuation.season),
+                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
+                            Text(episodeLabel(continuation), style = MaterialTheme.typography.titleMedium)
+                        } else {
+                            Text(stringResource(R.string.watch_continue_episode, continuation.season, continuation.number),
+                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
+                            Text(continuation.title.ifBlank { stringResource(R.string.untitled) }, style = MaterialTheme.typography.titleMedium)
+                            WatchProgressSummary(currentPoint)
                         }
                     }
+                    if (!wide) primary()
                 }
             }
-            if (movie != null) item(key = "download") {
-                DownloadAction(WatchTarget(movie.item), downloaded, downloadBusy, download, openDownloads)
-            }
-            if (description.isNotBlank()) item(key = "description") { Synopsis(description) }
-            if (metadata.cast != null || metadata.director != null || metadata.country != null) {
-                item(key = "credits") { Credits(metadata) }
-            }
-            if (series != null && seasons.isNotEmpty()) {
-                item(key = "season-picker") {
-                    var choosing by remember { mutableStateOf(false) }
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HorizontalDivider()
-                        Box {
-                            TextButton(onClick = { choosing = true }, modifier = Modifier.fillMaxWidth()) {
-                                Text(seasonInfo?.name?.takeIf { it.isNotBlank() }
-                                    ?: stringResource(R.string.season_number, seasonNumber ?: 0), Modifier.weight(1f))
-                                Icon(painterResource(R.drawable.ic_expand_more), contentDescription = null)
-                            }
-                            DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
-                                seasons.forEach { number ->
-                                    val name = series.seasons.firstOrNull { it.number == number }?.name?.takeIf { it.isNotBlank() }
-                                    DropdownMenuItem(text = { Text(name ?: stringResource(R.string.season_number, number)) },
-                                        onClick = { selectedSeason = number; choosing = false },
-                                        trailingIcon = { RadioButton(selected = seasonNumber == number, onClick = null) })
-                                }
-                            }
-                        }
-                        Text(if (progressReady) stringResource(R.string.watch_season_count,
-                            episodes.count { progress.entries[WatchTarget(item, it).key]?.watched == true }, episodes.size)
-                            else stringResource(R.string.season_episode_count, episodes.size), style = MaterialTheme.typography.labelLarge)
-                        seasonInfo?.description?.takeIf { it.isNotBlank() }?.let { Synopsis(it) }
-                    }
-                }
-                items(episodes, key = { "episode:${it.id}" }) { episode ->
-                    val point = progress.entries[WatchTarget(item, episode).key]
-                    val markLabel = stringResource(if (point?.watched == true) R.string.watch_mark_unwatched else R.string.watch_mark_watched)
-                    val markDescription = stringResource(R.string.action_for_title, markLabel, episode.title)
-                    val restartDescription = stringResource(R.string.action_for_title, stringResource(R.string.restart_action), episode.title)
-                    Card(onClick = { playEpisode(episode, false) }, enabled = progressReady && !progress.saving, modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (episode.imageUrls.isNotEmpty()) ProviderArtwork(episode.imageUrls,
-                                Modifier.width(80.dp).clip(MaterialTheme.shapes.small), visible = "episode:${episode.id}" in visibleKeys)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(stringResource(R.string.episode_number, episode.number,
-                                    episode.title.ifBlank { stringResource(R.string.untitled) }), style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                episode.durationSeconds?.let { Text(stringResource(R.string.metadata_minutes, (it + 59) / 60),
-                                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                if (episode.description.isNotBlank()) Text(episode.description,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                                if (progressReady) WatchProgressSummary(point)
-                                if (progressReady) {
-                                    if (point != null) TextButton(onClick = { playEpisode(episode, true) }, enabled = !progress.saving,
-                                        modifier = Modifier.semantics { contentDescription = restartDescription }) {
-                                        Text(stringResource(R.string.restart_action))
-                                    }
-                                    TextButton(onClick = { setWatched(episode, point?.watched != true) }, enabled = !progress.saving,
-                                        modifier = Modifier.semantics { contentDescription = markDescription }) {
-                                        Text(markLabel)
-                                    }
-                                }
-                                DownloadAction(WatchTarget(item, episode), downloaded, downloadBusy, download, openDownloads)
-                            }
-                            Icon(painterResource(R.drawable.ic_play), contentDescription = watchPlayLabel(point),
-                                modifier = Modifier.size(24.dp).align(Alignment.CenterVertically), tint = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                }
-            }
-            if (series != null && series.episodes.isEmpty()) item { Text(stringResource(R.string.empty_category)) }
-            item { Box(Modifier.padding(bottom = 16.dp)) }
         }
-        // A full-width primary action remains within reach while the synopsis/credits scroll.
-        if (movie != null || metadata.trailerUrl != null) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            if (movie != null) Button(onClick = { playMovie(movie.item, false) }, enabled = progressReady && !progress.saving, modifier = Modifier.fillMaxWidth()) {
-                Icon(painterResource(R.drawable.ic_play), contentDescription = null)
-                Text(watchPlayLabel(movieProgress), Modifier.padding(start = 8.dp))
+        val content: @Composable (Modifier) -> Unit = { modifier ->
+            LazyColumn(modifier, state = listState, contentPadding = PaddingValues(vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (!wide) item(key = "heading") { overview("heading" in visibleKeys) }
+                if (movie != null) item(key = "movie-actions") {
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (progressReady) {
+                            if (movieProgress != null) TextButton(onClick = { playMovie(movie.item, true) }, enabled = canPlay) {
+                                Icon(painterResource(R.drawable.ic_history), null, Modifier.size(18.dp))
+                                Text(stringResource(R.string.restart_action), Modifier.padding(start = 6.dp))
+                            }
+                            TextButton(onClick = { setWatched(null, movieProgress?.watched != true) }, enabled = canPlay) {
+                                Icon(painterResource(R.drawable.ic_check_circle), null, Modifier.size(18.dp))
+                                Text(stringResource(if (movieProgress?.watched == true) R.string.watch_mark_unwatched else R.string.watch_mark_watched),
+                                    Modifier.padding(start = 6.dp))
+                            }
+                        }
+                        DownloadAction(WatchTarget(movie.item), downloaded, downloadBusy, download, openDownloads)
+                    }
+                }
+                if (series != null && seasons.isNotEmpty() && hasAbout) item(key = "section") {
+                    BrowseTabs(stringResource(R.string.details_episodes), stringResource(R.string.details_about),
+                        about, Modifier.fillMaxWidth()) { about = it }
+                }
+                if (showAbout && hasAbout) {
+                    if (metadata.backdropUrls.isNotEmpty()) item(key = "backdrop") {
+                        ProviderArtwork(metadata.backdropUrls, Modifier.clip(MaterialTheme.shapes.large),
+                            visible = "backdrop" in visibleKeys, ratio = if (wide) 3.2f else 2.4f)
+                    }
+                    if (description.isNotBlank()) item(key = "description") { Synopsis(description) }
+                    if (metadata.cast != null || metadata.director != null || metadata.country != null) {
+                        item(key = "credits") { Credits(metadata) }
+                    }
+                    metadata.trailerUrl?.let { url -> item(key = "trailer") { TrailerButton(url) } }
+                }
+                if (series != null && !showAbout && seasonNumber != null) {
+                    item(key = "season-picker") {
+                        val count = if (progressReady) stringResource(R.string.watch_season_count,
+                            episodes.count { progress.entries[WatchTarget(item, it).key]?.watched == true }, episodes.size)
+                            else stringResource(R.string.season_episode_count, episodes.size)
+                        SeasonPicker(seasons, series.seasons, seasonNumber, count) { selectedSeason = it }
+                        seasonInfo?.description?.takeIf { it.isNotBlank() }?.let { Synopsis(it, collapsedLines = 2) }
+                    }
+                    items(episodes, key = { "episode:${it.id}" }) { episode ->
+                        val target = WatchTarget(item, episode)
+                        val point = progress.entries[target.key]
+                        EpisodeCard(episode, point, progressReady, canPlay, small,
+                            visible = "episode:${episode.id}" in visibleKeys,
+                            play = { restart -> playEpisode(episode, restart) },
+                            mark = { setWatched(episode, point?.watched != true) }) {
+                            DownloadAction(target, downloaded, downloadBusy, download, openDownloads, compact = true)
+                        }
+                    }
+                }
+                if (series != null && series.episodes.isEmpty()) item(key = "empty") {
+                    Text(stringResource(R.string.empty_category))
+                }
             }
-            metadata.trailerUrl?.let { TrailerButton(it) }
+        }
+        if (wide) {
+            // Keep the title and play action in view while episodes or credits scroll independently.
+            Row(Modifier.fillMaxSize().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Column(Modifier.weight(0.39f).fillMaxHeight().padding(vertical = 12.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.large).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { overview(true) }
+                    primary()
+                }
+                content(Modifier.weight(0.61f).fillMaxHeight())
+            }
+        } else {
+            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                content(Modifier.fillMaxWidth().weight(1f))
+                if (movie != null) Box(Modifier.padding(vertical = 8.dp)) { primary() }
+            }
         }
     }
 }
 
 @Composable
-private fun Synopsis(text: String) {
+private fun SeasonPicker(seasons: List<Int>, metadata: List<Season>, selected: Int, count: String, onSelect: (Int) -> Unit) {
+    var choosing by remember { mutableStateOf(false) }
+    val labels = remember(metadata) { metadata.associate { it.number to it.name } }
+    val selectedLabel = labels[selected]?.takeIf { it.isNotBlank() } ?: stringResource(R.string.season_number, selected)
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (seasons.size == 1) Text(selectedLabel, Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.titleMedium)
+        else Box {
+            FilledTonalButton(onClick = { choosing = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(selectedLabel, Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Icon(painterResource(R.drawable.ic_expand_more), null, Modifier.padding(start = 8.dp))
+            }
+            DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                seasons.forEach { number ->
+                    val name = labels[number]?.takeIf { it.isNotBlank() } ?: stringResource(R.string.season_number, number)
+                    DropdownMenuItem(text = { Text(name) }, onClick = { onSelect(number); choosing = false },
+                        trailingIcon = { RadioButton(selected = selected == number, onClick = null) })
+                }
+            }
+        }
+        Text(count, Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun episodeLabel(episode: Episode) = stringResource(R.string.episode_number, episode.number,
+    episode.title.ifBlank { stringResource(R.string.untitled) })
+
+@Composable
+private fun EpisodeCard(episode: Episode, point: PlaybackProgress?, ready: Boolean, enabled: Boolean, small: Boolean,
+    visible: Boolean, play: (Boolean) -> Unit, mark: () -> Unit, download: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val playLabel = stringResource(R.string.action_for_title, watchPlayLabel(point), episode.title)
+    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer)) {
+        Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClickLabel = playLabel) { play(false) }
+            .padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (episode.imageUrls.isNotEmpty() && !small) ProviderArtwork(episode.imageUrls,
+                Modifier.width(102.dp).clip(MaterialTheme.shapes.small), visible = visible)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(episodeLabel(episode), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                episode.durationSeconds?.let {
+                    Text(stringResource(R.string.metadata_minutes, (it + 59) / 60),
+                        style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                }
+                if (episode.description.isNotBlank()) Text(episode.description, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                if (ready) WatchProgressSummary(point)
+            }
+            Box(Modifier.size(44.dp).background(if (enabled) colors.primaryContainer else colors.surfaceContainerHigh, CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_play), null, tint = if (enabled) colors.onPrimaryContainer else colors.onSurfaceVariant)
+            }
+        }
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (ready) {
+                if (point != null) {
+                    val restartLabel = stringResource(R.string.restart_action)
+                    val description = stringResource(R.string.action_for_title, restartLabel, episode.title)
+                    TextButton(onClick = { play(true) }, enabled = enabled, modifier = Modifier.semantics { contentDescription = description }) {
+                        Text(restartLabel)
+                    }
+                }
+                val markLabel = stringResource(if (point?.watched == true) R.string.watch_mark_unwatched else R.string.watch_mark_watched)
+                val description = stringResource(R.string.action_for_title, markLabel, episode.title)
+                TextButton(onClick = mark, enabled = enabled, modifier = Modifier.semantics { contentDescription = description }) {
+                    Text(markLabel)
+                }
+            }
+            download()
+        }
+    }
+}
+
+@Composable
+internal fun Synopsis(text: String, collapsedLines: Int = 5) {
     var expanded by rememberSaveable(text) { mutableStateOf(false) }
     var overflows by remember(text) { mutableStateOf(false) }
     Column {
-        Text(text, maxLines = if (expanded) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis,
+        Text(text, maxLines = if (expanded) Int.MAX_VALUE else collapsedLines, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow })
         if (overflows || expanded) TextButton(onClick = { expanded = !expanded }) {
             Icon(painterResource(if (expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more), contentDescription = null)

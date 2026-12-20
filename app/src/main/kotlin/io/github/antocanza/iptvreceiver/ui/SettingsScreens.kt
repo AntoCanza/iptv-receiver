@@ -1,21 +1,32 @@
 package io.github.antocanza.iptvreceiver.ui
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,9 +37,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.antocanza.iptvreceiver.R
 import java.net.URI
@@ -41,42 +58,121 @@ import java.util.Locale
 @Composable
 internal fun NavigationCard(@DrawableRes icon: Int, title: String, onClick: () -> Unit) {
     Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(20.dp).heightIn(min = 32.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null)
+        PreferenceRow(icon, title) { PreferenceChevron() }
+    }
+}
+
+@Composable
+internal fun PreferenceIcon(@DrawableRes icon: Int, tint: Color = MaterialTheme.colorScheme.primary) {
+    Box(Modifier.size(40.dp).background(tint.copy(alpha = 0.12f), MaterialTheme.shapes.small),
+        contentAlignment = Alignment.Center) {
+        Icon(painterResource(icon), contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+    }
+}
+
+@Composable
+internal fun PreferenceRow(@DrawableRes icon: Int, title: String, modifier: Modifier = Modifier,
+    description: String? = null, minHeight: Dp = 72.dp, tint: Color = MaterialTheme.colorScheme.primary,
+    trailing: @Composable () -> Unit = {}) {
+    Row(modifier.fillMaxWidth().heightIn(min = minHeight).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        PreferenceIcon(icon, tint)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            if (description != null) Text(description, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        trailing()
+    }
+}
+
+@Composable
+private fun PreferenceChevron() {
+    Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun PreferenceLink(@DrawableRes icon: Int, title: String, open: () -> Unit) {
+    PreferenceRow(icon, title, Modifier.clickable(role = Role.Button, onClick = open),
+        tint = MaterialTheme.colorScheme.secondary) { PreferenceChevron() }
+}
+
+@Composable
+private fun PreferenceDivider() {
+    HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+@Composable
+private fun PreferenceGroup(title: String, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface)
+        Card(Modifier.fillMaxWidth(), content = content)
+    }
+}
+
+@Composable
+internal fun SettingsScreen(account: () -> Unit, server: () -> Unit, parental: () -> Unit, viewing: () -> Unit,
+    downloads: () -> Unit, volumeLevelingEnabled: Boolean, onVolumeLevelingChange: (Boolean) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val wide = maxWidth >= 740.dp && LocalDensity.current.fontScale <= 1.4f
+        FlowRow(Modifier.widthIn(max = if (wide) 1120.dp else 680.dp).fillMaxWidth()
+            .verticalScroll(rememberScrollState()).padding(if (wide) 24.dp else 16.dp),
+            maxItemsInEachRow = if (wide) 2 else 1, horizontalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            PreferenceGroup(stringResource(R.string.settings_preferences), Modifier.weight(1f)) {
+                PreferenceRow(R.drawable.ic_audio, stringResource(R.string.settings_volume_leveling),
+                    Modifier.toggleable(volumeLevelingEnabled, role = Role.Switch, onValueChange = onVolumeLevelingChange),
+                    description = stringResource(R.string.settings_volume_leveling_help), minHeight = 112.dp) {
+                    Switch(checked = volumeLevelingEnabled, onCheckedChange = null)
+                }
+                PreferenceDivider()
+                LanguageSelector(asRow = true)
+                PreferenceDivider()
+                PreferenceRow(R.drawable.ic_download, stringResource(R.string.downloads),
+                    Modifier.clickable(role = Role.Button, onClick = downloads), minHeight = 88.dp) { PreferenceChevron() }
+            }
+            PreferenceGroup(stringResource(R.string.settings_account_privacy), Modifier.weight(1f)) {
+                PreferenceLink(R.drawable.ic_account, stringResource(R.string.settings_account), account)
+                PreferenceDivider()
+                PreferenceLink(R.drawable.ic_server, stringResource(R.string.settings_server), server)
+                PreferenceDivider()
+                PreferenceLink(R.drawable.ic_lock, stringResource(R.string.parental_controls), parental)
+                PreferenceDivider()
+                PreferenceLink(R.drawable.ic_history, stringResource(R.string.watch_storage_title), viewing)
+            }
         }
     }
 }
 
 @Composable
-internal fun SettingsScreen(account: () -> Unit, server: () -> Unit, parental: () -> Unit, viewing: () -> Unit, downloads: () -> Unit = {}) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        NavigationCard(R.drawable.ic_account, stringResource(R.string.settings_account), account)
-        NavigationCard(R.drawable.ic_server, stringResource(R.string.settings_server), server)
-        NavigationCard(R.drawable.ic_lock, stringResource(R.string.parental_controls), parental)
-        NavigationCard(R.drawable.ic_history, stringResource(R.string.watch_storage_title), viewing)
-        NavigationCard(R.drawable.ic_download, stringResource(R.string.downloads), downloads)
-        Card(Modifier.fillMaxWidth()) { LanguageSelector(asRow = true) }
+internal fun SettingsPage(content: @Composable ColumnScope.() -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
     }
 }
 
 @Composable
 internal fun ViewingDataSettingsScreen(state: ViewingDataState, clear: () -> Unit) {
     var confirming by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(stringResource(R.string.watch_storage_help))
+    SettingsPage {
+        Card(Modifier.fillMaxWidth()) {
+            PreferenceRow(R.drawable.ic_history, stringResource(R.string.watch_history),
+                description = stringResource(R.string.watch_storage_help))
+        }
         if (state.failed) Text(stringResource(R.string.watch_clear_error), color = MaterialTheme.colorScheme.error)
-        if (state.cleared) Text(stringResource(R.string.watch_cleared))
-        OutlinedButton(onClick = { confirming = true }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+        if (state.cleared) Text(stringResource(R.string.watch_cleared), color = MaterialTheme.colorScheme.primary)
+        OutlinedButton(onClick = { confirming = true }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
             Text(stringResource(R.string.watch_clear))
         }
     }
     if (confirming) AlertDialog(onDismissRequest = { confirming = false },
         title = { Text(stringResource(R.string.watch_clear)) }, text = { Text(stringResource(R.string.watch_clear_confirm)) },
-        confirmButton = { TextButton(onClick = { confirming = false; clear() }) { Text(stringResource(R.string.watch_clear)) } },
+        confirmButton = { TextButton(onClick = { confirming = false; clear() }, enabled = !state.busy) {
+            Text(stringResource(R.string.watch_clear), color = MaterialTheme.colorScheme.error)
+        } },
         dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) } })
 }
 
@@ -86,8 +182,7 @@ internal fun AccountSettingsScreen(session: Session, signOut: () -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
     val expiry = remember(account.expiresAtSeconds, locale) { formatProviderTime(account.expiresAtSeconds, locale) }
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    SettingsPage {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 SettingsValue(R.drawable.ic_account, stringResource(R.string.username), session.connection.username)
@@ -99,7 +194,8 @@ internal fun AccountSettingsScreen(session: Session, signOut: () -> Unit) {
                     stringResource(R.string.settings_active_connections), it.toString()) }
             }
         }
-        OutlinedButton(onClick = { confirmSignOut = true }, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = { confirmSignOut = true }, modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
             Icon(painterResource(R.drawable.ic_logout), contentDescription = null)
             Text(stringResource(R.string.sign_out), Modifier.padding(start = 8.dp))
         }
@@ -118,8 +214,7 @@ internal fun ServerSettingsScreen(session: Session) {
     val serverTime = remember(server, locale) { formatProviderTime(server.timeAtSignInSeconds, locale, server.timezone, includeTime = true) }
     val scheme = remember(session.connection) { runCatching { URI(session.connection.serverUrl).scheme?.uppercase(Locale.ROOT) }.getOrNull() }
     var expanded by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    SettingsPage {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 SettingsValue(R.drawable.ic_server, stringResource(R.string.settings_address), session.connection.serverUrl)
@@ -144,11 +239,12 @@ internal fun ServerSettingsScreen(session: Session) {
 
 @Composable
 private fun SettingsValue(@DrawableRes icon: Int, label: String, value: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        PreferenceIcon(icon, MaterialTheme.colorScheme.secondary)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.bodyLarge)
+            Text(value, style = MaterialTheme.typography.titleMedium)
         }
     }
 }

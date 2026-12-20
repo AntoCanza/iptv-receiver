@@ -79,6 +79,8 @@
   <string name="account_trial">Пробный аккаунт</string>
   <string name="account_active">Активный аккаунт</string>
   <string name="settings">Настройки</string>
+  <string name="settings_volume_leveling">Выравнивание громкости</string>
+  <string name="settings_volume_leveling_help">Сглаживает резкие перепады громкости между диалогами и шумными сценами.</string>
   <string name="settings_account">Аккаунт</string>
   <string name="settings_server">Информация о сервере</string>
   <string name="settings_address">Адрес</string>
@@ -225,4 +227,20 @@
   <string name="player_pip_back">Назад на 10 секунд</string>
   <string name="player_pip_forward">Вперёд на 10 секунд</string>
   <string name="player_pause">Пауза</string>
+  <string name="catalog_categories">Категории</string>
+  <string name="guide_upcoming">Сейчас и далее</string>
+  <string name="details_episodes">Серии</string>
+  <string name="details_about">Описание</string>
+  <string name="player_buffering">Загрузка видео…</string>
+  <string name="player_reconnecting">Повторное подключение…</string>
+  <string name="settings_preferences">Настройки приложения</string>
+  <string name="settings_account_privacy">Аккаунт и конфиденциальность</string>
+  <string name="continue_watching">Продолжить просмотр</string>
+  <string name="home_search">Поиск</string>
+  <string name="search_everything">Поиск каналов, фильмов и сериалов</string>
+  <string name="all_types">Все</string>
+  <string name="login_title">Подключение к провайдеру</string>
+  <string name="connecting">Подключение…</string>
+  <string name="previous_titles">Предыдущие видео</string>
+  <string name="next_titles">Следующие видео</string>
 </resources>

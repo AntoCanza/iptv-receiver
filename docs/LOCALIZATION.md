@@ -39,6 +39,6 @@ Downloads, transfer/storage states, folder selection, offline help and deletion 
 
 Use resources instead of hardcoded user-facing strings. Language names in the picker are displayed in their native form so a user can recover from an unfamiliar interface language. `IPTV Receiver` is a non-translated product name.
 
-Home-label switching was checked on a physical Pixel for all ten languages. Automated tests verify completeness and formatting, not linguistic quality or full visual layout. Native-speaker review of these initial translations remains part of release validation.
+Home-label switching was checked on a physical Pixel for all ten languages. Version 0.1.19 adds translated labels for Home search, Continue watching, category and guide tabs, episode details, playback feedback and settings groups. The tablet layout was checked in Italian, with an additional Arabic right-to-left review of Home and Settings. Automated tests verify completeness and formatting. Native-speaker review remains part of release validation.
 
 Implementation follows [Android per-app language guidance](https://developer.android.com/guide/topics/resources/app-languages), using `AppCompatActivity` and `AppCompatDelegate.setApplicationLocales` for Compose compatibility on Android 12 and earlier.

@@ -2,9 +2,11 @@ package io.github.antocanza.iptvreceiver.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -39,27 +41,34 @@ internal fun continueEpisode(item: CatalogItem, episodes: List<Episode>, progres
 
 @Composable
 internal fun WatchProgressSummary(progress: PlaybackProgress?, modifier: Modifier = Modifier) {
+    val duration = progress?.durationMs?.takeIf { it > 0 }
+    val colors = MaterialTheme.colorScheme
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (progress?.watched == true) Icon(painterResource(R.drawable.ic_check_circle), contentDescription = null,
-                modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(stringResource(when {
-                progress?.watched == true && progress.canResume -> R.string.watch_rewatching
-                progress?.watched == true -> R.string.watch_watched
-                progress != null && progress.positionMs > 0 -> R.string.watch_in_progress
-                else -> R.string.watch_unwatched
-            }), style = MaterialTheme.typography.labelLarge)
-        }
-        if (progress != null) {
-            val duration = progress.durationMs
-            if (duration != null) {
-                LinearProgressIndicator(progress = { (progress.positionMs.toFloat() / duration).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (progress?.watched == true) Icon(painterResource(R.drawable.ic_check_circle), contentDescription = null,
+                    modifier = Modifier.size(18.dp), tint = colors.primary)
+                Text(stringResource(when {
+                    progress?.watched == true && progress.canResume -> R.string.watch_rewatching
+                    progress?.watched == true -> R.string.watch_watched
+                    progress != null && progress.positionMs > 0 -> R.string.watch_in_progress
+                    else -> R.string.watch_unwatched
+                }), style = MaterialTheme.typography.labelLarge,
+                    color = if (progress?.watched == true || progress?.canResume == true) colors.primary else colors.onSurfaceVariant)
+            }
+            if (progress != null && duration != null) {
                 Text(stringResource(R.string.history_progress, formatWatchTime(progress.positionMs), formatWatchTime(duration)),
                     style = MaterialTheme.typography.bodySmall)
                 if (progress.canResume) Text(stringResource(R.string.watch_remaining, formatWatchTime((duration - progress.positionMs).coerceAtLeast(0))),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else if (progress.positionMs > 0) Text(stringResource(R.string.resume_message_unknown, formatWatchTime(progress.positionMs)),
-                style = MaterialTheme.typography.bodySmall)
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            } else if (progress != null && progress.positionMs > 0) {
+                Text(stringResource(R.string.resume_message_unknown, formatWatchTime(progress.positionMs)),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (progress != null && duration != null) {
+            LinearProgressIndicator(progress = { (progress.positionMs.toFloat() / duration).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(5.dp), trackColor = colors.surfaceContainerHighest)
         }
     }
 }

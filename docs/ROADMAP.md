@@ -1,6 +1,6 @@
 # Implementation and validation roadmap
 
-Baseline: Android 0.1.16 (versionCode 17), October 28, 2026. Checked items describe implemented behavior or the specific recorded verification, not compatibility with every device/provider. See the [user guide](USER_GUIDE.md) for current features and [verification](VERIFICATION.md) for evidence by version.
+Android 0.1.19 (versionCode 20), December 19, 2026. Checked items describe implemented behavior or the specific recorded verification, not compatibility with every device/provider. See the [user guide](USER_GUIDE.md) for current features and [verification](VERIFICATION.md) for evidence by version.
 
 ## Milestone 0 — Public foundation
 
@@ -23,6 +23,7 @@ A Pixel 9 Pro XL smoke test has passed for the three playback paths and all ten 
 - [x] Movie category -> movie details -> video playback and controls on the Pixel.
 - [x] Series category -> series -> season -> episode -> correct episode video playback on the Pixel.
 - [ ] Independent audio listening check and supported seek/track combinations.
+- [x] Default-on volume leveling for streaming and offline PCM, with a persistent switch in Settings.
 - [ ] HLS and MPEG-TS tested when the provider supports both.
 - [ ] Confirm movie/episode extensions, audio codecs, subtitles, and any provider-required headers.
 - [x] Selected Pixel checks for single-player navigation, fullscreen/rotation continuity and live recovery; exact versions and limitations are recorded in verification.
@@ -37,12 +38,15 @@ A successful login/catalog request alone does not complete playback validation. 
 - [ ] Measure catalog size; incremental ingestion/paging strategy where required.
 - [ ] Restore categories and scroll positions after playback and process recreation.
 - [x] Keep the current search and scroll position when returning from descriptions or playback within a session.
+- [x] Search across live channels, movies and series from Home, with filters by type and partial retry.
+- [x] Resume unfinished movies and episodes from account-specific history on Home.
+- [x] Adaptive layouts for sign-in, Home, categories, series, the channel guide, history, downloads and settings.
 - [ ] Handle uncategorized items, malformed parent relationships and cyclic hierarchies.
 - [x] Selected Pixel navigation/progress checks, large-font layouts, icon labels and screenshot review.
 - [ ] Broader phone/tablet navigation automation, TalkBack/Switch Access/keyboard checks and screenshot review.
 - [ ] Native-speaker review and device checks for all ten languages, including Arabic RTL and Chinese/Japanese text.
 
-Live TV, Movies and Series roots support full-catalog search and all-content browsing through unfiltered provider requests. They stream large responses into mapped metadata and reuse each list while its screen exists. Individual categories retain category-scoped search. Results cover the current connection; multiple separate IPTV accounts/servers are not combined. Durable indexing and catalogs beyond the bounded transfer size remain future work.
+Live TV, Movies and Series roots support full-catalog search and all-content browsing through the parental-control repository. They stream large responses into mapped metadata and reuse each list while its screen exists. Individual categories retain category-scoped search. Results cover the current connection; multiple separate IPTV accounts/servers are not combined. Durable indexing and catalogs beyond the bounded transfer size remain future work.
 
 ## Milestone 3 — Playback continuity
 

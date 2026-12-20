@@ -79,6 +79,8 @@
   <string name="account_trial">Account di prova</string>
   <string name="account_active">Account attivo</string>
   <string name="settings">Impostazioni</string>
+  <string name="settings_volume_leveling">Livellamento del volume</string>
+  <string name="settings_volume_leveling_help">Riduce gli sbalzi di volume tra i dialoghi e le scene più rumorose.</string>
   <string name="settings_account">Account</string>
   <string name="settings_server">Informazioni server</string>
   <string name="settings_address">Indirizzo</string>
@@ -225,4 +227,20 @@
   <string name="player_pip_back">Indietro di 10 secondi</string>
   <string name="player_pip_forward">Avanti di 10 secondi</string>
   <string name="player_pause">Pausa</string>
+  <string name="catalog_categories">Categorie</string>
+  <string name="guide_upcoming">Adesso e dopo</string>
+  <string name="details_episodes">Episodi</string>
+  <string name="details_about">Informazioni</string>
+  <string name="player_buffering">Caricamento video…</string>
+  <string name="player_reconnecting">Riconnessione…</string>
+  <string name="settings_preferences">Preferenze app</string>
+  <string name="settings_account_privacy">Account e privacy</string>
+  <string name="continue_watching">Continua a guardare</string>
+  <string name="home_search">Cerca</string>
+  <string name="search_everything">Cerca canali, film e serie</string>
+  <string name="all_types">Tutti</string>
+  <string name="login_title">Collega il tuo provider</string>
+  <string name="connecting">Connessione…</string>
+  <string name="previous_titles">Titoli precedenti</string>
+  <string name="next_titles">Titoli successivi</string>
 </resources>
