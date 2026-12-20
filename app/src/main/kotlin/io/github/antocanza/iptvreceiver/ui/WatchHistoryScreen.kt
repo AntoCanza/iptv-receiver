@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
@@ -27,9 +29,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -72,15 +80,32 @@ internal fun RefreshWatchHistory(model: ReceiverViewModel) {
 }
 
 @Composable
-internal fun LibraryGrid(singleColumn: Boolean, content: LazyGridScope.() -> Unit) {
+internal fun LibraryGrid(singleColumn: Boolean, restore: Pair<String, Int>? = null, content: LazyGridScope.() -> Unit) {
     val single = singleColumn || LocalDensity.current.fontScale > 1.4f
+    val grid = rememberLazyGridState()
+    // A replayed title can move to the top of history while the player is open. Compose the
+    // remembered row before requesting its button, keeping the scroll offset if still visible.
+    if (restore != null) LaunchedEffect(restore) {
+        withFrameNanos { }
+        val layout = grid.layoutInfo
+        if (restore.second in 0 until layout.totalItemsCount && layout.visibleItemsInfo.none { it.key == restore.first }) {
+            grid.scrollToItem(restore.second)
+        }
+    }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyVerticalGrid(columns = if (single) GridCells.Fixed(1) else GridCells.Adaptive(380.dp),
+            state = grid,
             modifier = Modifier.widthIn(max = if (single) 720.dp else 1200.dp).fillMaxSize(),
             contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
+
+@Composable
+internal fun Modifier.tvLibraryFocus(active: Boolean, onFocus: () -> Unit): Modifier =
+    if (!LocalTv.current) this else tvFocus().onFocusChanged { if (it.isFocused) onFocus() }.tvInitialFocus(active)
+
+private val WatchHistoryEntry.rowKey: String get() = target.key.joinToString(separator = "\u0000")
 
 @Composable
 internal fun LibraryEmptyState(@DrawableRes icon: Int, message: String, help: String, action: @Composable () -> Unit = {}) {
@@ -104,12 +129,20 @@ internal fun WatchHistoryScreen(state: HistoryState, retry: () -> Unit, play: (W
     val byDay = remember(state.entries, zone) {
         state.entries.groupBy { Instant.ofEpochMilli(it.watchedAtMillis).atZone(zone).toLocalDate() }
     }
-    LibraryGrid(singleColumn = state.entries.size <= 1) {
+    val tv = LocalTv.current
+    var rememberedRow by rememberSaveable { mutableStateOf<String?>(null) }
+    var detailsFocused by rememberSaveable { mutableStateOf(false) }
+    val rows = remember(tv, byDay) {
+        if (!tv) emptyList() else byDay.flatMap { (day, entries) -> listOf("day-$day") + entries.map { it.rowKey } }
+    }
+    val activeRow = if (tv) rememberedRow?.takeIf { it in rows } ?: state.entries.firstOrNull()?.rowKey else null
+    val restore = activeRow?.takeUnless { state.busy || state.failed }?.let { it to rows.indexOf(it) }
+    LibraryGrid(singleColumn = tv || state.entries.size <= 1, restore = restore) {
         if (state.busy) item(span = { GridItemSpan(maxLineSpan) }) { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (state.failed) item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 Text(stringResource(R.string.watch_history_error), color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = retry) { Text(stringResource(R.string.retry)) }
+                TextButton(onClick = retry, modifier = Modifier.tvFocus().tvInitialFocus()) { Text(stringResource(R.string.retry)) }
             }
         }
         if (!state.busy && !state.failed && state.entries.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -120,12 +153,17 @@ internal fun WatchHistoryScreen(state: HistoryState, retry: () -> Unit, play: (W
                 Text(date.format(day), Modifier.padding(top = 4.dp).semantics { heading() },
                     style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.secondary)
             }
-            items(entries, key = { it.target.key.joinToString(separator = "\u0000") }) { entry ->
-                HistoryCard(entry, time.format(Instant.ofEpochMilli(entry.watchedAtMillis)), play, details)
+            items(entries, key = { it.rowKey }) { entry ->
+                val active = !state.failed && entry.rowKey == activeRow
+                HistoryCard(entry, time.format(Instant.ofEpochMilli(entry.watchedAtMillis)), play, details,
+                    active, detailsFocused && rememberedRow == activeRow) { secondary ->
+                    rememberedRow = entry.rowKey
+                    detailsFocused = secondary
+                }
             }
         }
         if (state.hasMore) item(span = { GridItemSpan(maxLineSpan) }) {
-            OutlinedButton(onClick = loadMore, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = loadMore, enabled = !state.busy, modifier = Modifier.fillMaxWidth().tvFocus()) {
                 Text(stringResource(R.string.watch_load_more))
             }
         }
@@ -137,12 +175,13 @@ internal fun WatchHistoryScreen(state: HistoryState, retry: () -> Unit, play: (W
 }
 
 @Composable
-private fun HistoryCard(entry: WatchHistoryEntry, time: String, play: (WatchTarget) -> Unit, details: (WatchTarget) -> Unit) {
+private fun HistoryCard(entry: WatchHistoryEntry, time: String, play: (WatchTarget) -> Unit, details: (WatchTarget) -> Unit,
+    active: Boolean, detailsFocused: Boolean, onFocus: (Boolean) -> Unit) {
     val target = entry.target
     val type = target.item.type
     val title = target.item.title.ifBlank { stringResource(R.string.untitled) }
     val actionTitle = target.episode?.title?.takeIf { it.isNotBlank() } ?: title
-    Card(onClick = { play(target) }, modifier = Modifier.fillMaxWidth()) {
+    val content: @Composable ColumnScope.() -> Unit = {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PreferenceIcon(when (type) {
@@ -165,14 +204,16 @@ private fun HistoryCard(entry: WatchHistoryEntry, time: String, play: (WatchTarg
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val playLabel = stringResource(if (entry.progress?.canResume == true) R.string.resume_action else R.string.play)
                 val playDescription = stringResource(R.string.action_for_title, playLabel, actionTitle)
-                Button(onClick = { play(target) }, modifier = Modifier.semantics { contentDescription = playDescription }) {
+                Button(onClick = { play(target) }, modifier = Modifier.tvLibraryFocus(active && !detailsFocused) { onFocus(false) }
+                    .semantics { contentDescription = playDescription }) {
                     Icon(painterResource(R.drawable.ic_play), contentDescription = null, modifier = Modifier.size(18.dp))
                     Text(playLabel, Modifier.padding(start = 6.dp))
                 }
                 if (type != ContentType.LIVE) {
                     val description = stringResource(R.string.watch_history_details)
                     val detailsDescription = stringResource(R.string.action_for_title, description, actionTitle)
-                    TextButton(onClick = { details(target) }, modifier = Modifier.semantics { contentDescription = detailsDescription }) {
+                    TextButton(onClick = { details(target) }, modifier = Modifier.tvLibraryFocus(active && detailsFocused) { onFocus(true) }
+                        .semantics { contentDescription = detailsDescription }) {
                         Icon(painterResource(R.drawable.ic_info), contentDescription = null, modifier = Modifier.size(18.dp))
                         Text(description, Modifier.padding(start = 6.dp))
                     }
@@ -180,4 +221,7 @@ private fun HistoryCard(entry: WatchHistoryEntry, time: String, play: (WatchTarg
             }
         }
     }
+    // On TV a clickable parent would take focus away from the individual Play and Details actions.
+    if (LocalTv.current) Card(modifier = Modifier.fillMaxWidth(), content = content)
+    else Card(onClick = { play(target) }, modifier = Modifier.fillMaxWidth(), content = content)
 }

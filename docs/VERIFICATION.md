@@ -1,6 +1,24 @@
 # Verification record
 
-Android development version 0.1.19 (versionCode 20), December 19, 2026. Package `io.github.antocanza.iptvreceiver`.
+Android development version 0.2.0 (versionCode 21), December 20, 2026. Package `io.github.antocanza.iptvreceiver`.
+
+## TV remote navigation and mobile compatibility — version 0.2.0
+
+The README verification command plus `:app:assembleDebugAndroidTest` passed on JDK 21. All 233 JVM tests passed (187 app, 6 model, 40 provider). Debug and release lint each reported zero errors, zero warnings and 12 informational hints. The public site checker, all nine tool tests and actionlint passed.
+
+Three isolated emulators ran the app with synthetic accounts, listings and media. The final successful instrumentation runs reported 96 checks in 22 runs, including repeated checks on different devices and storage destinations.
+
+- Google TV on Android 14 (1920 × 1080) received D-pad events. With Live TV, Movies, Series or TV guide highlighted on Home, two presses of OK reached the first item without displaying the keyboard. Right moved to the next item and Back restored the category and Home selection. Additional remote checks covered grid columns, details, episodes, download playback, history, resume, guide scrolling, explicit text entry, parental controls and settings. The player responded to pause, resume, seek and the playback menus.
+- Phone (1080 × 2400) and tablet (2560 × 1600) on Android 16 ran portrait navigation, viewing history, episode progress, rotation, subtitle and audio checks. The tablet also ran the landscape dashboard, search filters, guide, resume and playback speed checks. The first fullscreen system tutorial was dismissed before repeating the dashboard test. The tablet ignored an app-only orientation request, so the rotation check used the emulator's display rotation. Both repeat runs passed.
+- The phone also ran reminders, screen wake and sleep behavior, Picture-in-Picture controls and resizing, and private and user-selected folder downloads. Both storage modes passed offline playback, seeking and confirmed removal. The three emulators ran synthetic volume leveling checks.
+
+To repeat the catalog regression, install the debug APK and its Android test APK on a disposable Google TV emulator and run the following command with its emulator serial.
+
+```sh
+adb -s emulator-5554 shell am instrument -w -e tvNavigation true io.github.antocanza.iptvreceiver.test/io.github.antocanza.iptvreceiver.PlaybackDeviceChecks
+```
+
+The aligned release APK passed v2 and v3 signature verification against the project certificate. All three emulators installed the same file, verified by SHA-256, opened the synthetic catalog and played a local movie. No personal provider credentials were used in these emulator checks. They do not measure viewing distance, provider availability or device-specific codecs.
 
 ## Tablet interface and navigation — version 0.1.19
 

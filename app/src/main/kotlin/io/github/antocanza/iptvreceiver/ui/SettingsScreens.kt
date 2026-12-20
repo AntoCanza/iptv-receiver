@@ -92,8 +92,8 @@ private fun PreferenceChevron() {
 }
 
 @Composable
-private fun PreferenceLink(@DrawableRes icon: Int, title: String, open: () -> Unit) {
-    PreferenceRow(icon, title, Modifier.clickable(role = Role.Button, onClick = open),
+private fun PreferenceLink(@DrawableRes icon: Int, title: String, open: () -> Unit, initial: Boolean) {
+    PreferenceRow(icon, title, Modifier.tvFocus().tvInitialFocus(initial).clickable(role = Role.Button, onClick = open),
         tint = MaterialTheme.colorScheme.secondary) { PreferenceChevron() }
 }
 
@@ -114,6 +114,8 @@ private fun PreferenceGroup(title: String, modifier: Modifier, content: @Composa
 @Composable
 internal fun SettingsScreen(account: () -> Unit, server: () -> Unit, parental: () -> Unit, viewing: () -> Unit,
     downloads: () -> Unit, volumeLevelingEnabled: Boolean, onVolumeLevelingChange: (Boolean) -> Unit) {
+    var last by rememberSaveable { mutableStateOf(R.string.settings_volume_leveling) }
+    val start = remember { last }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val wide = maxWidth >= 740.dp && LocalDensity.current.fontScale <= 1.4f
         FlowRow(Modifier.widthIn(max = if (wide) 1120.dp else 680.dp).fillMaxWidth()
@@ -122,7 +124,8 @@ internal fun SettingsScreen(account: () -> Unit, server: () -> Unit, parental: (
             verticalArrangement = Arrangement.spacedBy(20.dp)) {
             PreferenceGroup(stringResource(R.string.settings_preferences), Modifier.weight(1f)) {
                 PreferenceRow(R.drawable.ic_audio, stringResource(R.string.settings_volume_leveling),
-                    Modifier.toggleable(volumeLevelingEnabled, role = Role.Switch, onValueChange = onVolumeLevelingChange),
+                    Modifier.tvFocus().tvInitialFocus(start == R.string.settings_volume_leveling)
+                        .toggleable(volumeLevelingEnabled, role = Role.Switch, onValueChange = onVolumeLevelingChange),
                     description = stringResource(R.string.settings_volume_leveling_help), minHeight = 112.dp) {
                     Switch(checked = volumeLevelingEnabled, onCheckedChange = null)
                 }
@@ -130,16 +133,21 @@ internal fun SettingsScreen(account: () -> Unit, server: () -> Unit, parental: (
                 LanguageSelector(asRow = true)
                 PreferenceDivider()
                 PreferenceRow(R.drawable.ic_download, stringResource(R.string.downloads),
-                    Modifier.clickable(role = Role.Button, onClick = downloads), minHeight = 88.dp) { PreferenceChevron() }
+                    Modifier.tvFocus().tvInitialFocus(start == R.string.downloads)
+                        .clickable(role = Role.Button) { last = R.string.downloads; downloads() }, minHeight = 88.dp) { PreferenceChevron() }
             }
             PreferenceGroup(stringResource(R.string.settings_account_privacy), Modifier.weight(1f)) {
-                PreferenceLink(R.drawable.ic_account, stringResource(R.string.settings_account), account)
+                PreferenceLink(R.drawable.ic_account, stringResource(R.string.settings_account),
+                    { last = R.string.settings_account; account() }, start == R.string.settings_account)
                 PreferenceDivider()
-                PreferenceLink(R.drawable.ic_server, stringResource(R.string.settings_server), server)
+                PreferenceLink(R.drawable.ic_server, stringResource(R.string.settings_server),
+                    { last = R.string.settings_server; server() }, start == R.string.settings_server)
                 PreferenceDivider()
-                PreferenceLink(R.drawable.ic_lock, stringResource(R.string.parental_controls), parental)
+                PreferenceLink(R.drawable.ic_lock, stringResource(R.string.parental_controls),
+                    { last = R.string.parental_controls; parental() }, start == R.string.parental_controls)
                 PreferenceDivider()
-                PreferenceLink(R.drawable.ic_history, stringResource(R.string.watch_storage_title), viewing)
+                PreferenceLink(R.drawable.ic_history, stringResource(R.string.watch_storage_title),
+                    { last = R.string.watch_storage_title; viewing() }, start == R.string.watch_storage_title)
             }
         }
     }
@@ -163,17 +171,17 @@ internal fun ViewingDataSettingsScreen(state: ViewingDataState, clear: () -> Uni
         }
         if (state.failed) Text(stringResource(R.string.watch_clear_error), color = MaterialTheme.colorScheme.error)
         if (state.cleared) Text(stringResource(R.string.watch_cleared), color = MaterialTheme.colorScheme.primary)
-        OutlinedButton(onClick = { confirming = true }, enabled = !state.busy, modifier = Modifier.fillMaxWidth(),
+        OutlinedButton(onClick = { confirming = true }, enabled = !state.busy, modifier = Modifier.fillMaxWidth().tvFocus(),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
             Text(stringResource(R.string.watch_clear))
         }
     }
     if (confirming) AlertDialog(onDismissRequest = { confirming = false },
         title = { Text(stringResource(R.string.watch_clear)) }, text = { Text(stringResource(R.string.watch_clear_confirm)) },
-        confirmButton = { TextButton(onClick = { confirming = false; clear() }, enabled = !state.busy) {
+        confirmButton = { TextButton(modifier = Modifier.tvFocus(), onClick = { confirming = false; clear() }, enabled = !state.busy) {
             Text(stringResource(R.string.watch_clear), color = MaterialTheme.colorScheme.error)
         } },
-        dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) } })
+        dismissButton = { TextButton(modifier = Modifier.tvFocus().tvInitialFocus(), onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) } })
 }
 
 @Composable
@@ -194,7 +202,7 @@ internal fun AccountSettingsScreen(session: Session, signOut: () -> Unit) {
                     stringResource(R.string.settings_active_connections), it.toString()) }
             }
         }
-        OutlinedButton(onClick = { confirmSignOut = true }, modifier = Modifier.fillMaxWidth(),
+        OutlinedButton(onClick = { confirmSignOut = true }, modifier = Modifier.fillMaxWidth().tvFocus(),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
             Icon(painterResource(R.drawable.ic_logout), contentDescription = null)
             Text(stringResource(R.string.sign_out), Modifier.padding(start = 8.dp))
@@ -203,8 +211,8 @@ internal fun AccountSettingsScreen(session: Session, signOut: () -> Unit) {
     if (confirmSignOut) AlertDialog(onDismissRequest = { confirmSignOut = false },
         title = { Text(stringResource(R.string.sign_out_confirm_title)) },
         text = { Text(stringResource(R.string.sign_out_confirm_message)) },
-        confirmButton = { TextButton(onClick = { confirmSignOut = false; signOut() }) { Text(stringResource(R.string.sign_out)) } },
-        dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text(stringResource(R.string.cancel)) } })
+        confirmButton = { TextButton(modifier = Modifier.tvFocus(), onClick = { confirmSignOut = false; signOut() }) { Text(stringResource(R.string.sign_out)) } },
+        dismissButton = { TextButton(modifier = Modifier.tvFocus().tvInitialFocus(), onClick = { confirmSignOut = false }) { Text(stringResource(R.string.cancel)) } })
 }
 
 @Composable
@@ -222,7 +230,7 @@ internal fun ServerSettingsScreen(session: Session) {
                     stringResource(R.string.settings_protocol), it) }
                 server.timezone?.let { SettingsValue(R.drawable.ic_language, stringResource(R.string.settings_timezone), it) }
                 if (serverTime != null || session.account.liveFormats.isNotEmpty()) {
-                    TextButton(onClick = { expanded = !expanded }) {
+                    TextButton(modifier = Modifier.tvFocus().tvInitialFocus(), onClick = { expanded = !expanded }) {
                         Icon(painterResource(if (expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more), contentDescription = null)
                         Text(stringResource(if (expanded) R.string.metadata_show_less else R.string.metadata_more_details), Modifier.padding(start = 8.dp))
                     }

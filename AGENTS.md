@@ -2,10 +2,11 @@
 
 ## Progetto e fonti
 
-Client Android nativo per telefoni e tablet, scritto in Kotlin con Jetpack Compose
+Client Android nativo per telefoni, tablet e Android TV, scritto in Kotlin con Jetpack Compose
 e Media3. L'utente collega il proprio provider Xtream; non sono inclusi abbonamenti,
-cataloghi o un backend applicativo. Android TV, Windows, LG webOS e Samsung Tizen
-restano obiettivi successivi; il client implementato è Android per telefoni e tablet.
+cataloghi o un backend applicativo. Android TV e Google TV usano lo stesso APK
+con un’interfaccia per telecomando. Windows, LG webOS e Samsung Tizen restano
+obiettivi successivi.
 
 - Usare `README.md` per l'avvio, `docs/USER_GUIDE.md` per i flussi dell'app e
   `CONTRIBUTING.md` per le convenzioni.
@@ -37,6 +38,11 @@ che corrisponde a `.github/workflows/android.yml`:
 ```powershell
 .\gradlew.bat --no-daemon verifyDependencyPolicy :core:model:test :core:provider:test :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease :app:bundleRelease
 ```
+
+Per modifiche alla navigazione TV, verificare anche la variante debug su un
+emulatore Google TV con il catalogo sintetico e il parametro di strumentazione
+`tvNavigation true` descritto in `docs/VERIFICATION.md`. Controllare i flussi touch
+su telefono e tablet. Usare il tipo di dispositivo per distinguere la TV.
 
 Per i download, leggere anche `docs/VALIDATION_PLAN.md` e la sezione dedicata di
 `docs/CACHE_AND_PLAYBACK.md`. Le verifiche strumentali `downloadPhase data`,

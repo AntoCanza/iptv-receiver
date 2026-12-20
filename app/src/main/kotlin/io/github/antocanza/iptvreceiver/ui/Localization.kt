@@ -46,7 +46,7 @@ internal fun LanguageSelector(asRow: Boolean = false) {
     val device = stringResource(R.string.language_system)
     val selected = AppCompatDelegate.getApplicationLocales().toLanguageTags().substringBefore(',')
     if (asRow) {
-        PreferenceRow(R.drawable.ic_language, title, Modifier.clickable(role = Role.Button) { expanded = true },
+        PreferenceRow(R.drawable.ic_language, title, Modifier.tvFocus().clickable(role = Role.Button) { expanded = true },
             description = supportedLanguages[selected] ?: device, minHeight = 88.dp) {
             Icon(painterResource(R.drawable.ic_expand_more), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -56,7 +56,7 @@ internal fun LanguageSelector(asRow: Boolean = false) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).selectableGroup()) {
                 (mapOf("" to device) + supportedLanguages).forEach { (tag, name) ->
                     val checked = selected == tag
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(checked, role = Role.RadioButton, onClick = {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).tvFocus().tvInitialFocus(checked).selectable(checked, role = Role.RadioButton, onClick = {
                         expanded = false
                         AppCompatDelegate.setApplicationLocales(if (tag.isEmpty()) LocaleListCompat.getEmptyLocaleList()
                             else LocaleListCompat.forLanguageTags(tag))
@@ -69,7 +69,7 @@ internal fun LanguageSelector(asRow: Boolean = false) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { expanded = false }) { Text(stringResource(R.string.cancel)) } })
+        confirmButton = { TextButton(modifier = Modifier.tvFocus(), onClick = { expanded = false }) { Text(stringResource(R.string.cancel)) } })
 }
 
 @Composable

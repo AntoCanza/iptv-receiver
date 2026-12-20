@@ -1,6 +1,6 @@
 # Implementation and validation roadmap
 
-Android 0.1.19 (versionCode 20), December 19, 2026. Checked items describe implemented behavior or the specific recorded verification, not compatibility with every device/provider. See the [user guide](USER_GUIDE.md) for current features and [verification](VERIFICATION.md) for evidence by version.
+Android 0.2.0 (versionCode 21), December 20, 2026. Checked items describe implemented behavior or the specific recorded verification, not compatibility with every device/provider. See the [user guide](USER_GUIDE.md) for current features and [verification](VERIFICATION.md) for evidence by version.
 
 ## Milestone 0 — Public foundation
 
@@ -84,10 +84,10 @@ Live TV, Movies and Series roots support full-catalog search and all-content bro
 
 ## Milestone 5 — Android TV
 
-- [ ] Dedicated Compose for TV interface and launcher integration.
-- [ ] D-pad focus, focus restoration, remote text entry and Back behavior.
-- [ ] Remote playback controls and readable living-room layouts.
-- [ ] Reuse `core:model` and `core:provider`; extract shared player/storage modules as needed.
+- [x] TV layouts in Jetpack Compose and a TV launcher entry.
+- [x] D-pad focus, focus restoration, remote text entry and Back behavior.
+- [x] Remote playback controls and readable living-room layouts.
+- [x] Same package, core modules, playback engine and storage across Android device types.
 - [ ] Test on physical Google TV/Android TV hardware.
 
 ## Windows, webOS and Tizen expansion

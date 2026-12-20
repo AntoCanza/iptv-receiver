@@ -13,6 +13,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -46,11 +48,6 @@ internal fun CatalogScreen(state: CatalogState, type: ContentType, retry: () -> 
     val sort = if (query.isNotBlank() && !explicitSort) CatalogSort.RELEVANCE
         else CatalogSort.valueOf(sortName).takeUnless { it == CatalogSort.RELEVANCE && query.isBlank() } ?: CatalogSort.PROVIDER
     val gridState = rememberSaveable(query, allItemsVisible, sort.name, genre, saver = LazyGridState.Saver) { LazyGridState() }
-    val visibleKeys by remember(gridState) { derivedStateOf {
-        gridState.layoutInfo.visibleItemsInfo.filter {
-            it.offset.y < gridState.layoutInfo.viewportEndOffset && it.offset.y + it.size.height > gridState.layoutInfo.viewportStartOffset
-        }.mapTo(mutableSetOf()) { it.key }
-    } }
     if (state.busy) { Loading(); return }
     state.error?.let { ErrorState(it, retry); return }
     val categories = remember(state.categories, query, allItemsVisible) {
@@ -70,7 +67,12 @@ internal fun CatalogScreen(state: CatalogState, type: ContentType, retry: () -> 
     }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
-    fun finishSearch() { keyboard?.hide(); focus.clearFocus() }
+    val tv = LocalTv.current
+    val searchButton = remember { FocusRequester() }
+    fun finishSearch() {
+        keyboard?.hide()
+        if (!tv) focus.clearFocus()
+    }
     fun updateSearch(value: String) {
         if (value.isBlank() && searchCategories) {
             searchCategories = false
@@ -96,9 +98,83 @@ internal fun CatalogScreen(state: CatalogState, type: ContentType, retry: () -> 
             if (query.isBlank()) showAll(all) else searchCategories = !all
         }
     }
+    val refinements: @Composable () -> Unit = {
+        CatalogRefinements(sort, sorts, selectedGenre, genres, resultCount = titles.size,
+            onSort = { finishSearch(); explicitSort = true; sortName = it.name },
+            onGenre = { finishSearch(); genre = it })
+    }
+    val retryContent: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            state.itemsError?.let { Text(it.localized(), color = MaterialTheme.colorScheme.error) }
+            Button(onClick = retryItems, modifier = Modifier.tvFocus()) { Text(stringResource(R.string.retry)) }
+        }
+    }
+    val empty = categories.isEmpty() && titles.isEmpty() && !(allItemsVisible && (state.itemsBusy || state.itemsError != null))
+    val emptyContent: @Composable () -> Unit = {
+        val filtered = query.isNotBlank() || selectedGenre != null
+        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            PreferenceIcon(if (filtered) R.drawable.ic_search else R.drawable.ic_folder)
+            Text(if (searchCategories) stringResource(R.string.catalog_result_count, 0) else
+                stringResource(if (filtered) R.string.no_search_results else R.string.empty_category),
+                textAlign = TextAlign.Center)
+            if (filtered) FilledTonalButton(onClick = {
+                finishSearch()
+                if (tv) searchButton.requestFocus()
+                genre = null
+                updateSearch("")
+            },
+                modifier = Modifier.tvFocus()) {
+                Text(stringResource(R.string.clear_search))
+            }
+        }
+    }
     val density = LocalDensity.current
     val shortWindow = with(density) { LocalWindowInfo.current.containerSize.height.toDp() < 480.dp }
     val largeText = density.fontScale > 1.4f
+    if (tv) {
+        // Mixed subcategories and titles share a uniform row grid. Poster-only lists can fit
+        // more columns and still have a predictable vertical neighbour for every remote press.
+        val rows = categories.isNotEmpty() || type == ContentType.LIVE || shortWindow || largeText
+        val columns = when {
+            rows -> if (largeText || shortWindow) 2 else 3
+            density.fontScale > 1.15f -> 5
+            else -> 6
+        }
+        TvCatalogGrid(gridState, columns, categories.size + titles.size,
+            keyAt = { index ->
+                if (index < categories.size) "category:${categories[index].id}"
+                else "item:${titles[index - categories.size].id}"
+            },
+            tools = { enterResults ->
+                val secondRow = state.canBrowseAll && catalogItems.isNotEmpty()
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).then(if (secondRow) Modifier else enterResults),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    BrowseSearchField(state.query, ::updateSearch, searchLabel,
+                        Modifier.weight(1f).focusRequester(searchButton).then(if (secondRow) enterResults else Modifier))
+                    if (state.canBrowseAll) tabs(Modifier.weight(1f))
+                    else if (catalogItems.isNotEmpty()) Box(Modifier.weight(1.5f)) { refinements() }
+                }
+                if (secondRow) Box(enterResults) { refinements() }
+                if (allItemsVisible && state.itemsBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (allItemsVisible && state.itemsError != null) retryContent()
+                if (empty) emptyContent()
+            }) { index, modifier, visible ->
+            if (index < categories.size) {
+                val category = categories[index]
+                CategoryCard(category, modifier) { openCategory(category.id) }
+            } else {
+                val item = titles[index - categories.size]
+                CatalogCard(item, rows, visible, modifier) { openItem(item) }
+            }
+        }
+        return
+    }
+    val visibleKeys by remember(gridState) { derivedStateOf {
+        gridState.layoutInfo.visibleItemsInfo.filter {
+            it.offset.y < gridState.layoutInfo.viewportEndOffset && it.offset.y + it.size.height > gridState.layoutInfo.viewportStartOffset
+        }.mapTo(mutableSetOf()) { it.key }
+    } }
     BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
         val wide = maxWidth >= 740.dp && !largeText
         val inset = if (wide) 20.dp else 12.dp
@@ -130,45 +206,31 @@ internal fun CatalogScreen(state: CatalogState, type: ContentType, retry: () -> 
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
                 if (allItemsVisible && state.itemsError != null) item(key = "error", span = { GridItemSpan(maxLineSpan) }) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(state.itemsError.localized(), color = MaterialTheme.colorScheme.error)
-                        Button(onClick = retryItems) { Text(stringResource(R.string.retry)) }
-                    }
+                    retryContent()
                 }
                 items(categories, key = { "category:${it.id}" }, contentType = { "category" },
                     span = { GridItemSpan(if (categoriesOnly || rows) 1 else minOf(2, maxLineSpan)) }) { category ->
                     CategoryCard(category) { finishSearch(); openCategory(category.id) }
                 }
                 if (catalogItems.isNotEmpty()) item(key = "refinements", span = { GridItemSpan(maxLineSpan) }) {
-                    CatalogRefinements(sort, sorts, selectedGenre, genres, resultCount = titles.size,
-                        onSort = { finishSearch(); explicitSort = true; sortName = it.name },
-                        onGenre = { finishSearch(); genre = it })
+                    refinements()
                 }
                 items(titles, key = { "item:${it.id}" }, contentType = { "title" }) { item ->
                     CatalogCard(item, rows, visible = "item:${item.id}" in visibleKeys) { finishSearch(); openItem(item) }
                 }
-                if (categories.isEmpty() && titles.isEmpty() && !(allItemsVisible && (state.itemsBusy || state.itemsError != null))) {
-                    item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                        val filtered = query.isNotBlank() || selectedGenre != null
-                        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            PreferenceIcon(if (filtered) R.drawable.ic_search else R.drawable.ic_folder)
-                            Text(if (searchCategories) stringResource(R.string.catalog_result_count, 0) else
-                                stringResource(if (filtered) R.string.no_search_results else R.string.empty_category),
-                                textAlign = TextAlign.Center)
-                            if (filtered) FilledTonalButton(onClick = { finishSearch(); genre = null; updateSearch("") }) {
-                                Text(stringResource(R.string.clear_search))
-                            }
-                        }
-                    }
-                }
+                if (empty) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { emptyContent() }
             }
         }
     }
 }
 
 @Composable
-internal fun BrowseSearchField(query: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier) {
+internal fun BrowseSearchField(query: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier,
+    startEditing: Boolean = false) {
+    if (LocalTv.current) {
+        TvCatalogSearch(query, onChange, label, modifier, startEditing)
+        return
+    }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     OutlinedTextField(query, onChange, modifier, shape = MaterialTheme.shapes.medium,
@@ -189,7 +251,7 @@ internal fun BrowseTabs(first: String, second: String, secondSelected: Boolean, 
         .padding(4.dp)) {
         listOf(first, second).forEachIndexed { index, label ->
             val selected = secondSelected == (index == 1)
-            Box(Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
+            Box(Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).tvFocus().clip(MaterialTheme.shapes.medium)
                 .background(if (selected) colors.primaryContainer else colors.surfaceContainer)
                 .selectable(selected, role = Role.Tab) { select(index == 1) }
                 .semantics { if (index == 0 && firstDescription != null) contentDescription = firstDescription }
@@ -202,8 +264,8 @@ internal fun BrowseTabs(first: String, second: String, secondSelected: Boolean, 
 }
 
 @Composable
-private fun CategoryCard(category: Category, open: () -> Unit) {
-    Card(onClick = open, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+private fun CategoryCard(category: Category, modifier: Modifier = Modifier, open: () -> Unit) {
+    Card(onClick = open, modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -216,9 +278,9 @@ private fun CategoryCard(category: Category, open: () -> Unit) {
 }
 
 @Composable
-private fun CatalogCard(item: CatalogItem, row: Boolean, visible: Boolean, open: () -> Unit) {
+private fun CatalogCard(item: CatalogItem, row: Boolean, visible: Boolean, modifier: Modifier = Modifier, open: () -> Unit) {
     val title = item.title.ifBlank { stringResource(R.string.untitled) }
-    Card(onClick = open, modifier = Modifier.fillMaxWidth(),
+    Card(onClick = open, modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         if (row) Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {

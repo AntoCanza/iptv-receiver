@@ -1,5 +1,6 @@
 package io.github.antocanza.iptvreceiver.ui
 
+import android.content.ActivityNotFoundException
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.provider.DocumentsContract
@@ -40,9 +41,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -80,7 +85,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun DownloadAction(target: WatchTarget, downloaded: Set<List<String>>, busy: Boolean,
-    download: (WatchTarget) -> Unit, openDownloads: () -> Unit, compact: Boolean = false) {
+    download: (WatchTarget) -> Unit, openDownloads: () -> Unit, modifier: Modifier = Modifier, compact: Boolean = false) {
     if (downloadExtension(target) == null) {
         Text(stringResource(R.string.download_unsupported), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -92,10 +97,10 @@ internal fun DownloadAction(target: WatchTarget, downloaded: Set<List<String>>, 
     val description = stringResource(R.string.action_for_title, label, target.episode?.title ?: target.item.title)
     val action = { if (saved) openDownloads() else download(target) }
     if (compact) {
-        if (busy) IconButton(onClick = action, enabled = false, modifier = Modifier.size(48.dp)) {
+        if (busy) IconButton(onClick = action, enabled = false, modifier = modifier.size(48.dp)) {
             Icon(painterResource(icon), contentDescription = description)
-        } else ActionIcon(icon, description, onClick = action)
-    } else TextButton(onClick = action, enabled = !busy, modifier = Modifier.semantics { contentDescription = description }) {
+        } else ActionIcon(icon, description, modifier = modifier, onClick = action)
+    } else TextButton(onClick = action, enabled = !busy, modifier = modifier.tvFocus().semantics { contentDescription = description }) {
         Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp))
         Text(label, Modifier.padding(start = 8.dp))
     }
@@ -164,7 +169,8 @@ internal fun DownloadsNavigation(container: ReceiverApplication, initial: String
                     if (failed) Text(stringResource(R.string.download_action_error), Modifier.padding(24.dp)) else Loading()
                 } else {
                     val download = data.first
-                    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                    val tv = LocalTv.current
+                    val landscape = tv || LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
                     val activity = LocalActivity.current
                     val playback: PlaybackViewModel = viewModel(factory = viewModelFactory { initializer {
                         PlaybackViewModel(ExoPlaybackEngine(container, PlaybackSource("offline", download.title, false),
@@ -182,11 +188,12 @@ internal fun DownloadsNavigation(container: ReceiverApplication, initial: String
                     val inPip = inPictureInPicture()
                     LaunchedEffect(landscape, inPip) { if (!inPip) playback.onOrientationChanged(landscape) }
                     fun fullscreen(enabled: Boolean) {
+                        if (tv) return
                         playback.setFullscreen(enabled)
                         activity?.requestedOrientation = if (enabled) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                     }
-                    DisposableEffect(activity) { onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } }
-                    BackHandler(fullscreen) { fullscreen(false) }
+                    if (!tv) DisposableEffect(activity) { onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } }
+                    BackHandler(fullscreen && !tv) { fullscreen(false) }
                     ScreenFrame(download.title, back = { navigation.popBackStack() }, fullscreen = fullscreen) {
                         Column {
                             if (persistenceFailed && !inPip) Text(stringResource(R.string.watch_progress_error), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
@@ -213,12 +220,20 @@ private fun DownloadsList(entries: List<DownloadEntry>, policy: ParentalPolicy, 
         selected = selected.intersect(ids)
         if (deleting?.any { it !in ids } == true) deleting = null
     }
-    LibraryGrid(singleColumn = entries.size <= 1) {
+    val tv = LocalTv.current
+    var rememberedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var lastAction by rememberSaveable { mutableStateOf(DownloadFocus.Primary) }
+    val activeId = if (tv) rememberedId?.takeIf { it in ids } ?: entries.firstOrNull()?.id else null
+    val restore = activeId?.takeUnless { busy || state.failed }?.let { id ->
+        val headerCount = if (persistenceFailed) 2 else 1
+        id to headerCount + entries.indexOfFirst { it.id == id }
+    }
+    LibraryGrid(singleColumn = tv || entries.size <= 1, restore = restore) {
         if (busy) item(span = { GridItemSpan(maxLineSpan) }) { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (state.failed) item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 Text(stringResource(R.string.download_action_error), color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = refresh) { Text(stringResource(R.string.retry)) }
+                TextButton(onClick = refresh, modifier = Modifier.tvFocus().tvInitialFocus()) { Text(stringResource(R.string.retry)) }
             }
         }
         if (persistenceFailed) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -226,7 +241,7 @@ private fun DownloadsList(entries: List<DownloadEntry>, policy: ParentalPolicy, 
         }
         if (entries.isEmpty() && !busy && !state.failed) item(span = { GridItemSpan(maxLineSpan) }) {
             LibraryEmptyState(R.drawable.ic_download, stringResource(R.string.download_empty), stringResource(R.string.download_offline_help)) {
-                OutlinedButton(onClick = settings) {
+                OutlinedButton(onClick = settings, modifier = Modifier.tvFocus().tvInitialFocus()) {
                     Icon(painterResource(R.drawable.ic_folder), contentDescription = null, modifier = Modifier.size(20.dp))
                     Text(stringResource(R.string.download_folder), Modifier.padding(start = 8.dp))
                 }
@@ -240,10 +255,11 @@ private fun DownloadsList(entries: List<DownloadEntry>, policy: ParentalPolicy, 
                 Text(stringResource(R.string.download_offline_help), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { selected = if (selected == ids) emptySet() else ids }, enabled = !busy) {
+                    TextButton(onClick = { selected = if (selected == ids) emptySet() else ids }, enabled = !busy,
+                        modifier = Modifier.tvFocus()) {
                         Text(stringResource(R.string.download_select_all))
                     }
-                    if (selected.isNotEmpty()) TextButton(onClick = { deleting = selected.toList() }, enabled = !busy,
+                    if (selected.isNotEmpty()) TextButton(onClick = { deleting = selected.toList() }, enabled = !busy, modifier = Modifier.tvFocus(),
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                         Text(stringResource(R.string.download_remove_selected, selected.size))
                     }
@@ -252,6 +268,12 @@ private fun DownloadsList(entries: List<DownloadEntry>, policy: ParentalPolicy, 
         }
         items(entries, key = { it.id }) { entry ->
             DownloadCard(entry, entry.allowed(policy), entry.id in selected, busy,
+                focus = when {
+                    entry.id != activeId || busy || state.failed -> null
+                    entry.id == rememberedId -> lastAction
+                    else -> DownloadFocus.Primary
+                },
+                onFocus = { rememberedId = entry.id; lastAction = it },
                 select = { selected = if (it) selected + entry.id else selected - entry.id },
                 play = { restart -> play(entry.id, restart) }, pause = { pause(entry.id) }, retry = { retry(entry.id) },
                 remove = { deleting = listOf(entry.id) })
@@ -260,15 +282,29 @@ private fun DownloadsList(entries: List<DownloadEntry>, policy: ParentalPolicy, 
     deleting?.let { pending -> AlertDialog(onDismissRequest = { deleting = null },
         title = { Text(stringResource(R.string.download_remove)) },
         text = { Text(stringResource(R.string.download_remove_confirm, pending.size) + "\n\n" + stringResource(R.string.download_remove_help)) },
-        confirmButton = { TextButton(onClick = { deleting = null; remove(pending) }, enabled = !busy && ids.containsAll(pending),
+        confirmButton = { TextButton(onClick = { deleting = null; remove(pending) }, enabled = !busy && ids.containsAll(pending), modifier = Modifier.tvFocus(),
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
             Text(stringResource(R.string.download_remove))
         } },
-        dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.cancel)) } }) }
+        dismissButton = { TextButton(onClick = { deleting = null }, modifier = Modifier.tvFocus().tvInitialFocus()) {
+            Text(stringResource(R.string.cancel))
+        } }) }
+}
+
+// Never restore to a destructive control after Back, a transfer finishing or a library refresh.
+internal enum class DownloadFocus { Title, Primary, Restart }
+
+internal fun DownloadFocus.forStatus(status: DownloadStatus, allowed: Boolean): DownloadFocus = when {
+    this == DownloadFocus.Title -> this
+    allowed && status == DownloadStatus.READY -> this
+    status == DownloadStatus.QUEUED || status == DownloadStatus.DOWNLOADING -> DownloadFocus.Primary
+    allowed && (status == DownloadStatus.PAUSED || status == DownloadStatus.FAILED) -> DownloadFocus.Primary
+    else -> DownloadFocus.Title
 }
 
 @Composable
 private fun DownloadCard(entry: DownloadEntry, allowed: Boolean, selected: Boolean, busy: Boolean, select: (Boolean) -> Unit,
+    focus: DownloadFocus?, onFocus: (DownloadFocus) -> Unit,
     play: (Boolean) -> Unit, pause: () -> Unit, retry: () -> Unit, remove: () -> Unit) {
     val context = LocalContext.current
     // A blocked item can be selected and removed without exposing any title, even in accessibility labels.
@@ -278,14 +314,31 @@ private fun DownloadCard(entry: DownloadEntry, allowed: Boolean, selected: Boole
         entry.status == DownloadStatus.READY -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.secondary
     }
+    val tv = LocalTv.current
+    val active = focus?.forStatus(entry.status, allowed)
+    val primary = remember { FocusRequester() }
+    val primaryModifier = if (!tv) Modifier else Modifier.focusRequester(primary)
+        .tvLibraryFocus(active == DownloadFocus.Primary) { onFocus(DownloadFocus.Primary) }
+    val titleModifier = if (!tv || busy || DownloadFocus.Primary.forStatus(entry.status, allowed) == DownloadFocus.Title) {
+        Modifier
+    } else Modifier.focusProperties { down = primary }
+    val deleteAction: @Composable () -> Unit = {
+        DownloadButton(stringResource(if (entry.active) R.string.download_cancel else R.string.download_remove),
+            title, !busy && entry.status != DownloadStatus.DELETING, destructive = true, onClick = remove)
+    }
     Card(Modifier.fillMaxWidth(), border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(selected, enabled = !busy,
-                role = Role.Checkbox, onValueChange = select), verticalAlignment = Alignment.CenterVertically,
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!allowed) Icon(painterResource(R.drawable.ic_lock), contentDescription = null, tint = statusColor)
-                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Checkbox(selected, onCheckedChange = null, enabled = !busy)
+                Row(titleModifier.weight(1f).heightIn(min = 48.dp)
+                    .tvLibraryFocus(active == DownloadFocus.Title) { onFocus(DownloadFocus.Title) }
+                    .toggleable(selected, enabled = !busy, role = Role.Checkbox, onValueChange = select),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (!allowed) Icon(painterResource(R.drawable.ic_lock), contentDescription = null, tint = statusColor)
+                    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Checkbox(selected, onCheckedChange = null, enabled = !busy)
+                }
+                if (tv) deleteAction()
             }
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(entry.status.label()), style = MaterialTheme.typography.labelLarge, color = statusColor)
@@ -303,28 +356,30 @@ private fun DownloadCard(entry: DownloadEntry, allowed: Boolean, selected: Boole
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (allowed && entry.status == DownloadStatus.READY) {
                     val playLabel = stringResource(R.string.action_for_title, stringResource(R.string.play), title)
-                    Button(onClick = { play(false) }, enabled = !busy, modifier = Modifier.semantics { contentDescription = playLabel }) {
+                    Button(onClick = { play(false) }, enabled = !busy, modifier = primaryModifier.semantics { contentDescription = playLabel }) {
                         Icon(painterResource(R.drawable.ic_play), contentDescription = null, modifier = Modifier.size(18.dp))
                         Text(stringResource(R.string.play), Modifier.padding(start = 6.dp))
                     }
-                    DownloadButton(stringResource(R.string.restart_action), title, !busy) { play(true) }
+                    DownloadButton(stringResource(R.string.restart_action), title, !busy,
+                        modifier = Modifier.tvLibraryFocus(active == DownloadFocus.Restart) { onFocus(DownloadFocus.Restart) }) { play(true) }
                 }
-                if (entry.active) DownloadButton(stringResource(R.string.download_pause), title, !busy, onClick = pause)
+                if (entry.active) DownloadButton(stringResource(R.string.download_pause), title, !busy, modifier = primaryModifier, onClick = pause)
                 if (allowed && (entry.status == DownloadStatus.PAUSED || entry.status == DownloadStatus.FAILED)) {
                     DownloadButton(stringResource(if (entry.status == DownloadStatus.PAUSED) R.string.resume_action else R.string.retry),
-                        title, !busy, onClick = retry)
+                        title, !busy, modifier = primaryModifier, onClick = retry)
                 }
-                DownloadButton(stringResource(if (entry.active) R.string.download_cancel else R.string.download_remove),
-                    title, !busy && entry.status != DownloadStatus.DELETING, destructive = true, onClick = remove)
+                if (!tv) deleteAction()
             }
         }
     }
 }
 
 @Composable
-private fun DownloadButton(label: String, title: String, enabled: Boolean, destructive: Boolean = false, onClick: () -> Unit) {
+private fun DownloadButton(label: String, title: String, enabled: Boolean, modifier: Modifier = Modifier,
+    destructive: Boolean = false, onClick: () -> Unit) {
     val description = stringResource(R.string.action_for_title, label, title)
-    TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.semantics { contentDescription = description },
+    TextButton(onClick = onClick, enabled = enabled, modifier = (if (destructive) modifier.tvFocus() else modifier)
+        .semantics { contentDescription = description },
         colors = ButtonDefaults.textButtonColors(contentColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)) {
         Text(label)
     }
@@ -337,6 +392,8 @@ private fun DownloadSettings(model: DownloadsViewModel) {
     val state by model.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var available by remember { mutableStateOf<Long?>(null) }
+    var pickerMissing by remember { mutableStateOf(false) }
+    var wifiFocused by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(folder) {
         available = if (folder == null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { context.getSystemService(android.os.storage.StorageManager::class.java).let {
@@ -349,7 +406,7 @@ private fun DownloadSettings(model: DownloadsViewModel) {
     }
     SettingsPage {
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (state.failed) Text(stringResource(R.string.download_action_error), color = MaterialTheme.colorScheme.error)
+        if (state.failed || pickerMissing) Text(stringResource(R.string.download_action_error), color = MaterialTheme.colorScheme.error)
         Card(Modifier.fillMaxWidth()) {
             val location = folder?.let { runCatching { DocumentsContract.getTreeDocumentId(it.toUri()).substringAfter(':') }.getOrNull() }
                 ?: stringResource(R.string.download_internal)
@@ -362,10 +419,15 @@ private fun DownloadSettings(model: DownloadsViewModel) {
                 Text(stringResource(R.string.download_folder_help), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { picker.launch(null) }, enabled = !state.busy) {
+                    Button(onClick = {
+                        // Some Android TV images ship without a document-tree picker.
+                        pickerMissing = false
+                        try { picker.launch(null) } catch (_: ActivityNotFoundException) { pickerMissing = true }
+                    }, enabled = !state.busy, modifier = Modifier.tvLibraryFocus(!state.busy && !wifiFocused) { wifiFocused = false }) {
                         Text(stringResource(R.string.download_choose_folder))
                     }
-                    if (folder != null) TextButton(onClick = { model.action { model.downloads.setFolder(null) } }, enabled = !state.busy) {
+                    if (folder != null) TextButton(onClick = { model.action { model.downloads.setFolder(null) } }, enabled = !state.busy,
+                        modifier = Modifier.tvFocus()) {
                         Text(stringResource(R.string.download_internal))
                     }
                 }
@@ -373,7 +435,8 @@ private fun DownloadSettings(model: DownloadsViewModel) {
         }
         Card(Modifier.fillMaxWidth()) {
             PreferenceRow(R.drawable.ic_download, stringResource(R.string.download_wifi),
-                Modifier.toggleable(wifi, enabled = !state.busy, role = Role.Switch,
+                Modifier.tvLibraryFocus(!state.busy && wifiFocused) { wifiFocused = true }
+                    .toggleable(wifi, enabled = !state.busy, role = Role.Switch,
                     onValueChange = { model.action { model.downloads.setWifiOnly(it) } })) {
                 Switch(wifi, onCheckedChange = null, enabled = !state.busy)
             }

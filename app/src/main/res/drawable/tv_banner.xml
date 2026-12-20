@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="160dp" android:height="90dp" android:viewportWidth="320" android:viewportHeight="180">
+  <path android:pathData="M0,0H320V180H0Z">
+    <aapt:attr name="android:fillColor">
+      <gradient android:startX="0" android:startY="0" android:endX="320" android:endY="180"
+          android:startColor="#12394C" android:centerColor="#112440" android:endColor="#0A1124" />
+    </aapt:attr>
+  </path>
+  <path android:fillColor="#142D49" android:pathData="M0,163Q95,127 195,150T320,139V180H0Z" />
+  <path android:fillColor="#135567" android:pathData="M0,144Q76,183 198,159T320,154V180H0Z" />
+  <path android:fillColor="#0B1C32" android:pathData="M0,156Q80,150 165,167T320,162V180H0Z" />
+  <group android:translateX="26" android:translateY="48">
+    <path android:fillColor="#55E6C7" android:pathData="M15,2H77Q92,2 92,17V52Q92,67 77,67H15Q0,67 0,52V17Q0,2 15,2M32,74H60Q68,78 60,82H32Q24,78 32,74" />
+    <path android:fillColor="#101B31" android:pathData="M15,10H77Q84,10 84,17V52Q84,59 77,59H15Q8,59 8,52V17Q8,10 15,10" />
+    <path android:fillColor="#FFFFFF" android:pathData="M37,19L62,34.5L37,50Z" />
+  </group>
+  <!-- The product name is the same in every locale. -->
+  <group android:translateX="138" android:translateY="46">
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M0,0H10V44H0ZM19,0H37C60,0 60,30 37,30H29V44H19ZM29,8V22H36C46,22 46,8 36,8ZM57,0H93V9H80V44H70V9H57ZM96,0H107L117,32L127,0H138L122,44H112Z" />
+  </group>
+  <group android:translateX="140" android:translateY="102" android:scaleX="1.04">
+    <path android:strokeColor="#ACF7E5" android:strokeWidth="3.9" android:strokeLineCap="round"
+        android:strokeLineJoin="round" android:fillColor="#00000000"
+        android:pathData="M0,24V0H8C18,0 18,13 8,13H0M8,13L16,24M36,21Q33,25 28,24C18,23 18,7 28,7Q36,7 36,16H21M54,9C42,0 35,23 49,24Q52,24 54,22M74,21Q71,25 66,24C56,23 56,7 66,7Q74,7 74,16H59M81,8V24M81,0V0.5M87,8L94,24L101,8M120,21Q117,25 112,24C102,23 102,7 112,7Q120,7 120,16H105M127,8V24M127,15Q129,7 136,7" />
+  </group>
+</vector>

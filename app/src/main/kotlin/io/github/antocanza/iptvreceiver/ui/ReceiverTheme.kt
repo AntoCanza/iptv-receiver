@@ -7,6 +7,9 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import io.github.antocanza.iptvreceiver.isTelevision
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -52,7 +55,9 @@ private val ReceiverText = Typography().let {
 
 @Composable
 internal fun ReceiverTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = Night, shapes = ReceiverShapes, typography = ReceiverText) {
-        Surface(content = content)
+    CompositionLocalProvider(LocalTv provides isTelevision(LocalConfiguration.current.uiMode)) {
+        MaterialTheme(colorScheme = Night, shapes = ReceiverShapes, typography = ReceiverText) {
+            Surface(content = content)
+        }
     }
 }

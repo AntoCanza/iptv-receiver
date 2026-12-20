@@ -53,6 +53,7 @@ class PlaybackDeviceChecks : Instrumentation() {
     private var progressPhase: String? = null
     private var uxPhase: String? = null
     private var viewingPhase: String? = null
+    private var tvNavigation = false
     private var screenSleep = false
     private var downloadPhase: String? = null
     private var pipPhase: String? = null
@@ -69,6 +70,7 @@ class PlaybackDeviceChecks : Instrumentation() {
         progressPhase = arguments?.getString("progressPhase")
         uxPhase = arguments?.getString("uxPhase")
         viewingPhase = arguments?.getString("viewingPhase")
+        tvNavigation = arguments?.getString("tvNavigation") == "true"
         screenSleep = arguments?.getString("screenSleep") == "true"
         downloadPhase = arguments?.getString("downloadPhase")
         pipPhase = arguments?.getString("pipPhase")
@@ -113,13 +115,14 @@ class PlaybackDeviceChecks : Instrumentation() {
                 finish(Activity.RESULT_OK, result)
                 return
             }
-            val demo = viewingPhase == "ui" || viewingPhase == "dashboard" || viewingPhase == "portrait"
+            val demo = tvNavigation || viewingPhase == "ui" || viewingPhase == "dashboard" || viewingPhase == "portrait"
             val fixture = if (demo || screenSleep) startMediaFixture() else null
             val intent = Intent(targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             if (fixture != null) intent.putExtra("store_preview", true).putExtra("preview_fixture_port", android.net.Uri.parse(fixture).port)
             activity = startActivitySync(intent) as MainActivity
             if (!screenSleep) onMain { activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-            if (screenSleep) screenSleepChecks(checkNotNull(fixture))
+            if (tvNavigation) tvNavigationChecks()
+            else if (screenSleep) screenSleepChecks(checkNotNull(fixture))
             else if (viewingPhase == "dashboard" || viewingPhase == "portrait") dashboardChecks(viewingPhase == "portrait")
             else if (viewingPhase == "ui") viewingUiChecks()
             else if (uxPhase != null) { check(real); usabilityChecks(checkNotNull(uxPhase)) }
@@ -367,6 +370,58 @@ class PlaybackDeviceChecks : Instrumentation() {
         waitUntil(60_000) { model.state.value.session != null && !model.history.value.busy }
         return model
     }
+    /** Run only against the debug preview. Keys must reach content without touching the IME. */
+    private fun tvNavigationChecks() {
+        check(!real && StorePreview.create(activity.intent) != null)
+        check(isTelevision(activity.resources.configuration.uiMode))
+        homeReady()
+        fun focused(expected: String) {
+            fun matches(node: AccessibilityNodeInfo): Boolean =
+                node.text?.toString() == expected || node.contentDescription?.toString() == expected ||
+                    (0 until node.childCount).any { node.getChild(it)?.let(::matches) == true }
+            val deadline = SystemClock.elapsedRealtime() + 8_000
+            while (nodes().none { it.isFocused && matches(it) }) {
+                check(SystemClock.elapsedRealtime() < deadline) { "TV focus missing on $expected" }
+                SystemClock.sleep(120)
+            }
+            onMain {
+                val insets = androidx.core.view.ViewCompat.getRootWindowInsets(activity.window.decorView)
+                check(insets?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == false)
+            }
+        }
+        fun press(keyCode: Int, expected: String) {
+            sendKeyDownUpSync(keyCode)
+            SystemClock.sleep(300)
+            focused(expected)
+        }
+        val ok = android.view.KeyEvent.KEYCODE_DPAD_CENTER
+        val back = android.view.KeyEvent.KEYCODE_BACK
+        val right = android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+        val down = android.view.KeyEvent.KEYCODE_DPAD_DOWN
+        val live = label(R.string.live_tv)
+        val movies = label(R.string.movies)
+        val series = label(R.string.series)
+        val guide = label(R.string.tv_guide)
+        fun checkCatalog(section: String, category: String) {
+            focused(section)
+            press(ok, category)
+            press(ok, "Ocean Lines")
+            press(right, "Quiet Orbit")
+            press(back, category)
+            press(back, section)
+            passed("TV $category entry and restoration")
+        }
+        checkCatalog(live, "Discover")
+        press(right, movies)
+        checkCatalog(movies, "Featured movies")
+        press(right, series)
+        checkCatalog(series, "Featured series")
+        press(down, label(R.string.downloads))
+        press(android.view.KeyEvent.KEYCODE_DPAD_LEFT, label(R.string.watch_history))
+        press(android.view.KeyEvent.KEYCODE_DPAD_LEFT, guide)
+        checkCatalog(guide, "Discover")
+    }
+
     private fun homeReady() {
         waitUi(label(R.string.tv_guide), 60_000)
         SystemClock.sleep(500)

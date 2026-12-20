@@ -1,6 +1,6 @@
 # IPTV Receiver user guide
 
-This guide describes Android **0.1.19 (versionCode 20)** for phones and tablets running Android 8.0 or later. Android TV, Windows, LG webOS and Samsung Tizen apps remain planned. The app requires your own Xtream-compatible provider account and supplies no channels, subscriptions or media.
+This guide describes Android **0.2.0 (versionCode 21)** for phones, tablets and Android TV devices running Android 8.0 or later. Windows, LG webOS and Samsung Tizen apps remain planned. The app requires your own Xtream-compatible provider account and supplies no channels, subscriptions or media.
 
 ## Install or update
 
@@ -9,6 +9,17 @@ This guide describes Android **0.1.19 (versionCode 20)** for phones and tablets 
 3. Install over an existing copy signed with the same certificate to retain local data. Uninstalling or clearing Android app storage removes saved connections, history, progress and parental settings.
 
 The release includes a SHA-256 checksum and identifies its source commit. This is a development build; Google Play publication remains pending. If Android reports a signing conflict, check which build you installed before removing it and its local data. See [release policy](CI_RELEASES.md) for the signing and download channel.
+
+## Android TV and Google TV
+
+Use the same APK on all three device types. Version 0.2.0 adds a TV launcher entry. Open IPTV Receiver from your apps. A bright outline identifies what **OK** will activate.
+
+- Use the arrows to move between controls. Press **OK** on a login field to edit it. Finish on the keyboard or confirm the dialog. You can move past a field without typing.
+- Open a section and press **OK** again to browse the first category. Press **Up** from the top row to reach search or filters. Highlighting Search leaves the keyboard closed. Select Search to type.
+- Press **Back** to close the keyboard or an open menu, then return to the previous screen. The catalog remembers the selected item when you return from its details.
+- In a series, move **Right** from the play button to the episodes. In Watch history, move between playback and details. In Downloads, playback and removal are separate controls.
+- Use **Up** and **Down** to browse the TV guide, even for programmes without replay. Select the current programme to watch live or an eligible past programme to replay it.
+- In fullscreen video, **OK** pauses or resumes. **Left** and **Right** seek ten seconds on seekable recordings. **Up** opens the playback tools and **Down** returns to the transport. **Back** leaves playback. Picture-in-picture is available on supported mobile devices.
 
 ## Connect your provider
 

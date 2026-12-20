@@ -33,6 +33,9 @@ import io.github.antocanza.iptvreceiver.ui.ReceiverNavigation
 import io.github.antocanza.iptvreceiver.ui.ReceiverViewModel
 import io.github.antocanza.iptvreceiver.ui.DownloadsNavigation
 
+internal fun isTelevision(uiMode: Int): Boolean =
+    uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
+
 class MainActivity : AppCompatActivity() {
     private var previewIntent by mutableStateOf<Intent?>(null)
     private var downloadsOpenRequest by mutableStateOf(0)

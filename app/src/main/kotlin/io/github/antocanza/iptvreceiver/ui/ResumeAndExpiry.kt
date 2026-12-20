@@ -51,8 +51,12 @@ internal fun ResumeDialog(progress: PlaybackProgress, cancel: () -> Unit, resume
                 }
             }
         },
-        confirmButton = { Button(onClick = resume) { Text(stringResource(R.string.resume_action)) } },
-        dismissButton = { TextButton(onClick = restart) { Text(stringResource(R.string.restart_action)) } })
+        confirmButton = { Button(onClick = resume, modifier = Modifier.tvInitialFocus().tvFocus()) {
+            Text(stringResource(R.string.resume_action))
+        } },
+        dismissButton = { TextButton(onClick = restart, modifier = Modifier.tvFocus()) {
+            Text(stringResource(R.string.restart_action))
+        } })
 }
 
 @Composable
@@ -71,6 +75,8 @@ internal fun SubscriptionReminder(model: ReceiverViewModel, session: Session, al
             title = { Text(stringResource(R.string.subscription_reminder_title)) },
             text = { Text(stringResource(if (value.expired) R.string.subscription_expired else R.string.subscription_expires, date) +
                 if (!value.expired) "\n" + stringResource(R.string.subscription_days, value.daysRemaining) else "") },
-            confirmButton = { TextButton(onClick = model::acknowledgeExpiryReminder) { Text(stringResource(R.string.acknowledge)) } })
+            confirmButton = { TextButton(onClick = model::acknowledgeExpiryReminder, modifier = Modifier.tvInitialFocus().tvFocus()) {
+                Text(stringResource(R.string.acknowledge))
+            } })
     }
 }

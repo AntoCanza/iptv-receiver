@@ -59,7 +59,7 @@ fun LoginScreen(state: LoginState, connect: (ProviderConnection, Boolean) -> Uni
                     verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically)) {
                     CircularProgressIndicator()
                     Text(stringResource(R.string.connecting))
-                    openDownloads?.let { OutlinedButton(onClick = it) { Text(stringResource(R.string.downloads)) } }
+                    openDownloads?.let { OutlinedButton(onClick = it, modifier = Modifier.tvFocus()) { Text(stringResource(R.string.downloads)) } }
                 }
                 return@BoxWithConstraints
             }
@@ -72,7 +72,7 @@ fun LoginScreen(state: LoginState, connect: (ProviderConnection, Boolean) -> Uni
                         style = MaterialTheme.typography.headlineMedium)
                     Text(stringResource(R.string.connection_help), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     openDownloads?.let { action ->
-                        OutlinedButton(onClick = action, modifier = Modifier.heightIn(min = 48.dp)) {
+                        OutlinedButton(onClick = action, modifier = Modifier.tvFocus().heightIn(min = 48.dp)) {
                             Icon(painterResource(R.drawable.ic_download), null, Modifier.size(20.dp))
                             Spacer(Modifier.width(10.dp))
                             Text(stringResource(R.string.downloads))
@@ -83,32 +83,43 @@ fun LoginScreen(state: LoginState, connect: (ProviderConnection, Boolean) -> Uni
             val form: @Composable (Modifier) -> Unit = { modifier ->
                 Surface(modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val next = KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false)
-                        val done = KeyboardActions(onDone = { if (enabled) submit() else focus.clearFocus() })
-                        OutlinedTextField(draft.server, { draft.server = it }, Modifier.fillMaxWidth(),
-                            leadingIcon = { Icon(painterResource(R.drawable.ic_server), null) },
-                            label = { Text(stringResource(R.string.server_address)) }, enabled = !state.busy,
-                            keyboardOptions = next.copy(keyboardType = KeyboardType.Uri), singleLine = true)
-                        OutlinedTextField(draft.username, { draft.username = it }, Modifier.fillMaxWidth(),
-                            leadingIcon = { Icon(painterResource(R.drawable.ic_account), null) },
-                            label = { Text(stringResource(R.string.username)) }, enabled = !state.busy,
-                            keyboardOptions = next, singleLine = true)
-                        OutlinedTextField(draft.password, { draft.password = it }, Modifier.fillMaxWidth(),
-                            leadingIcon = { Icon(painterResource(R.drawable.ic_lock), null) },
-                            label = { Text(stringResource(R.string.password)) }, enabled = !state.busy,
-                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            trailingIcon = {
-                                IconButton(onClick = { passwordVisible = !passwordVisible }, enabled = !state.busy) {
-                                    Icon(painterResource(if (passwordVisible) R.drawable.ic_visibility_off else R.drawable.ic_visibility),
-                                        stringResource(if (passwordVisible) R.string.hide_password else R.string.show_password))
-                                }
-                            }, singleLine = true, keyboardActions = done,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done))
-                        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(),
-                            leadingIcon = { Icon(painterResource(R.drawable.ic_live_tv), null) },
-                            label = { Text(stringResource(R.string.connection_name_optional)) }, enabled = !state.busy,
-                            singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = done)
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = rememberConnection,
+                        if (LocalTv.current) {
+                            TvInput(stringResource(R.string.server_address), R.drawable.ic_server, draft.server,
+                                { draft.server = it }, !state.busy, initial = true, type = KeyboardType.Uri)
+                            TvInput(stringResource(R.string.username), R.drawable.ic_account, draft.username,
+                                { draft.username = it }, !state.busy)
+                            TvInput(stringResource(R.string.password), R.drawable.ic_lock, draft.password,
+                                { draft.password = it }, !state.busy, type = KeyboardType.Password)
+                            TvInput(stringResource(R.string.connection_name_optional), R.drawable.ic_live_tv, name,
+                                { name = it }, !state.busy)
+                        } else {
+                            val next = KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false)
+                            val done = KeyboardActions(onDone = { if (enabled) submit() else focus.clearFocus() })
+                            OutlinedTextField(draft.server, { draft.server = it }, Modifier.fillMaxWidth(),
+                                leadingIcon = { Icon(painterResource(R.drawable.ic_server), null) },
+                                label = { Text(stringResource(R.string.server_address)) }, enabled = !state.busy,
+                                keyboardOptions = next.copy(keyboardType = KeyboardType.Uri), singleLine = true)
+                            OutlinedTextField(draft.username, { draft.username = it }, Modifier.fillMaxWidth(),
+                                leadingIcon = { Icon(painterResource(R.drawable.ic_account), null) },
+                                label = { Text(stringResource(R.string.username)) }, enabled = !state.busy,
+                                keyboardOptions = next, singleLine = true)
+                            OutlinedTextField(draft.password, { draft.password = it }, Modifier.fillMaxWidth(),
+                                leadingIcon = { Icon(painterResource(R.drawable.ic_lock), null) },
+                                label = { Text(stringResource(R.string.password)) }, enabled = !state.busy,
+                                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { passwordVisible = !passwordVisible }, enabled = !state.busy) {
+                                        Icon(painterResource(if (passwordVisible) R.drawable.ic_visibility_off else R.drawable.ic_visibility),
+                                            stringResource(if (passwordVisible) R.string.hide_password else R.string.show_password))
+                                    }
+                                }, singleLine = true, keyboardActions = done,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done))
+                            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(),
+                                leadingIcon = { Icon(painterResource(R.drawable.ic_live_tv), null) },
+                                label = { Text(stringResource(R.string.connection_name_optional)) }, enabled = !state.busy,
+                                singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = done)
+                        }
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).tvFocus().toggleable(value = rememberConnection,
                             enabled = !state.busy, role = Role.Checkbox, onValueChange = { rememberConnection = it }),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Checkbox(rememberConnection, null, enabled = !state.busy)
@@ -118,7 +129,7 @@ fun LoginScreen(state: LoginState, connect: (ProviderConnection, Boolean) -> Uni
                             Text(it.localized(), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                                 color = MaterialTheme.colorScheme.error)
                         }
-                        Button(onClick = ::submit, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
+                        Button(onClick = ::submit, enabled = enabled, modifier = Modifier.tvFocus().fillMaxWidth().heightIn(min = 50.dp)) {
                             if (state.busy) {
                                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                                 Spacer(Modifier.width(12.dp))

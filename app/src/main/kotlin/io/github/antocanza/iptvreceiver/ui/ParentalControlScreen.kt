@@ -97,22 +97,22 @@ internal fun ParentalControlScreen(model: ParentalControlViewModel, session: Ses
                             verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (creating || changing) Text(stringResource(R.string.parental_remember_password),
                                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
-                            SecretField(password, { password = it.take(128) }, stringResource(R.string.password), !state.busy)
+                            SecretField(password, { password = it.take(128) }, stringResource(R.string.password), !state.busy, initial = true)
                             if (creating || changing) SecretField(confirmation, { confirmation = it.take(128) },
                                 stringResource(R.string.parental_confirm_password), !state.busy)
                             state.error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
                             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                             Button(onClick = { model.submit(password, confirmation, changing) },
-                                enabled = !state.busy && password.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                                enabled = !state.busy && password.isNotEmpty(), modifier = Modifier.tvFocus().fillMaxWidth()) {
                                 Text(stringResource(if (changing) R.string.parental_save else heading))
                             }
                             if (changing) TextButton(onClick = { changing = false; password = ""; confirmation = "" },
-                                enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.cancel)) }
+                                enabled = !state.busy, modifier = Modifier.tvFocus().fillMaxWidth()) { Text(stringResource(R.string.cancel)) }
                         }
                     }
                 }
                 if (state.policy.passwordSet || state.policy.storageFailed) {
-                    TextButton(onClick = { confirmReset = true }, enabled = !state.busy, colors = resetColors) {
+                    TextButton(modifier = Modifier.tvFocus(), onClick = { confirmReset = true }, enabled = !state.busy, colors = resetColors) {
                         Text(stringResource(R.string.parental_reset))
                     }
                 }
@@ -126,17 +126,18 @@ internal fun ParentalControlScreen(model: ParentalControlViewModel, session: Ses
             }
             val results = remember(categories, query) { categories.filter { it.name.contains(query.trim(), ignoreCase = true) } }
             val focus = LocalFocusManager.current
+            val tv = LocalTv.current
             LibraryGrid(singleColumn = false) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Card(Modifier.fillMaxWidth()) {
                         PreferenceRow(R.drawable.ic_lock, stringResource(R.string.parental_block_adult),
-                            Modifier.toggleable(state.policy.blockAdult, enabled = !state.busy, role = Role.Switch,
+                            Modifier.tvFocus().tvInitialFocus().toggleable(state.policy.blockAdult, enabled = !state.busy, role = Role.Switch,
                                 onValueChange = model::setAdultBlock), description = stringResource(R.string.parental_detection_help)) {
                             Switch(state.policy.blockAdult, onCheckedChange = null, enabled = !state.busy)
                         }
                         FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { changing = true }, enabled = !state.busy) { Text(stringResource(R.string.parental_change_password)) }
-                            TextButton(onClick = { confirmReset = true }, enabled = !state.busy, colors = resetColors) {
+                            TextButton(modifier = Modifier.tvFocus(), onClick = { changing = true }, enabled = !state.busy) { Text(stringResource(R.string.parental_change_password)) }
+                            TextButton(modifier = Modifier.tvFocus(), onClick = { confirmReset = true }, enabled = !state.busy, colors = resetColors) {
                                 Text(stringResource(R.string.parental_reset))
                             }
                         }
@@ -151,12 +152,14 @@ internal fun ParentalControlScreen(model: ParentalControlViewModel, session: Ses
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ContentType.entries.forEach { option ->
-                                FilterChip(selected = type == option, onClick = {
-                                    if (type != option) { type = option; query = ""; focus.clearFocus() }
+                                FilterChip(modifier = Modifier.tvFocus(), selected = type == option, onClick = {
+                                    if (type != option) { type = option; query = ""; if (!tv) focus.clearFocus() }
                                 }, label = { Text(option.label()) })
                             }
                         }
-                        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+                        if (tv) BrowseSearchField(query, { query = it }, stringResource(R.string.parental_search_categories),
+                            Modifier.fillMaxWidth())
+                        else OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
                             label = { Text(stringResource(R.string.parental_search_categories)) },
                             leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
                             trailingIcon = { if (query.isNotEmpty()) ActionIcon(R.drawable.ic_close,
@@ -171,7 +174,7 @@ internal fun ParentalControlScreen(model: ParentalControlViewModel, session: Ses
                 if (state.categoriesFailed) item(span = { GridItemSpan(maxLineSpan) }) {
                     Column {
                         Text(stringResource(R.string.parental_categories_error), color = MaterialTheme.colorScheme.error)
-                        TextButton(onClick = model::loadCategories) { Text(stringResource(R.string.retry)) }
+                        TextButton(modifier = Modifier.tvFocus(), onClick = model::loadCategories) { Text(stringResource(R.string.retry)) }
                     }
                 }
                 if (results.isEmpty() && !state.categoriesBusy && !state.categoriesFailed) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -182,7 +185,7 @@ internal fun ParentalControlScreen(model: ParentalControlViewModel, session: Ses
                     val inherited = category.id in blockedIds && !manual
                     val enabled = !state.busy && !inherited
                     Card(Modifier.fillMaxWidth()) {
-                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(manual || inherited, enabled = enabled,
+                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).tvFocus().toggleable(manual || inherited, enabled = enabled,
                             role = Role.Checkbox, onValueChange = { model.setCategory(type, category.id, it) })
                             .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -199,9 +202,9 @@ internal fun ParentalControlScreen(model: ParentalControlViewModel, session: Ses
     if (confirmReset) AlertDialog(onDismissRequest = { confirmReset = false },
         title = { Text(stringResource(R.string.parental_reset)) },
         text = { Text(stringResource(R.string.parental_reset_warning)) },
-        confirmButton = { TextButton(onClick = {
+        confirmButton = { TextButton(modifier = Modifier.tvFocus(), onClick = {
             confirmReset = false; password = ""; confirmation = ""; changing = false
             query = ""; type = ContentType.LIVE; model.reset()
         }, enabled = !state.busy, colors = resetColors) { Text(stringResource(R.string.parental_reset)) } },
-        dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.cancel)) } })
+        dismissButton = { TextButton(modifier = Modifier.tvFocus().tvInitialFocus(), onClick = { confirmReset = false }) { Text(stringResource(R.string.cancel)) } })
 }

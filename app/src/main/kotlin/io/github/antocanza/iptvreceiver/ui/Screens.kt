@@ -71,6 +71,7 @@ import kotlinx.coroutines.awaitCancellation
 @Composable
 fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: ReceiverViewModel, openDownloads: (Boolean) -> Unit = {}) {
     val navigation = rememberNavController()
+    val tv = LocalTv.current
     val container = LocalContext.current.applicationContext as ReceiverApplication
     val policy by container.parentalControls.policy.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -84,7 +85,13 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
         val source = resolve()
         model.preparePlayback(source, target, position)
         if (restart) model.restartProgress(target, session)
-        navigation.navigate("player") { launchSingleTop = true }
+        // Choosing another stream from an in-player guide must release the old player.
+        val replacing = tv && navigation.currentDestination?.route == "guide/{id}" &&
+            navigation.previousBackStackEntry?.destination?.route == "player"
+        navigation.navigate("player") {
+            if (replacing) popUpTo("player") { inclusive = true }
+            launchSingleTop = true
+        }
     }
     fun launchPlayback(target: WatchTarget, resolve: () -> PlaybackSource, position: Long, restart: Boolean = false) {
         if (resolvingPlayback) return
@@ -148,7 +155,7 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
         playbackError?.let { message ->
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(message.localized(), Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { playbackError = null }) { Text(stringResource(R.string.dismiss)) }
+                TextButton(onClick = { playbackError = null }, modifier = Modifier.tvFocus().tvInitialFocus()) { Text(stringResource(R.string.dismiss)) }
             }
         }
         NavHost(navigation, startDestination = "home", modifier = Modifier.weight(1f),
@@ -289,7 +296,7 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                     Text(stringResource(R.string.select_title), Modifier.padding(24.dp))
                 }
             }
-            composable("player") {
+            composable("player") { entry ->
                 val source = model.playbackSource
                 if (source != null) {
                     val activity = LocalActivity.current
@@ -305,7 +312,16 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                                 model.recordProgress(target, session, progress, source)
                             } else null) }
                     })
-                    val fullscreen by playback.fullscreen.collectAsStateWithLifecycle()
+                    val requestedFullscreen by playback.fullscreen.collectAsStateWithLifecycle()
+                    val fullscreen = tv || requestedFullscreen
+                    if (tv) LaunchedEffect(playback, entry) {
+                        entry.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                            if (entry.savedStateHandle.remove<Boolean>("resumeAfterGuide") == true) {
+                                playback.player.play()
+                            }
+                            awaitCancellation()
+                        }
+                    }
                     val inPip = inPictureInPicture()
                     LaunchedEffect(landscape, inPip) { if (!inPip) playback.onOrientationChanged(landscape) }
                     fun changeFullscreen(enabled: Boolean) {
@@ -313,7 +329,7 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                         activity?.requestedOrientation = if (enabled) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                             else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                     }
-                    BackHandler(enabled = fullscreen) { changeFullscreen(false) }
+                    BackHandler(enabled = fullscreen && !tv) { changeFullscreen(false) }
                     ScreenFrame(source.title.ifBlank { stringResource(R.string.untitled) },
                         back = { navigation.popBackStack() }, showLanguage = false, fullscreen = fullscreen) {
                         PlaybackScreen(playback, fullscreen, ::changeFullscreen, title = source.title,
@@ -321,7 +337,15 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                             ?.takeIf { it.type == ContentType.LIVE }?.let { channel -> {
                                 model.select(channel)
                                 if (navigation.previousBackStackEntry?.destination?.route == "guide/{id}") navigation.popBackStack()
-                                else navigation.navigate("guide/${channel.id}") { popUpTo("player") { inclusive = true } }
+                                else {
+                                    if (tv) {
+                                        entry.savedStateHandle["resumeAfterGuide"] = playback.player.playWhenReady
+                                        playback.pause()
+                                    }
+                                    navigation.navigate("guide/${Uri.encode(channel.id)}") {
+                                        if (!tv) popUpTo("player") { inclusive = true }
+                                    }
+                                }
                             } })
                     }
                 } else ScreenFrame(stringResource(R.string.app_name), back = { navigation.popBackStack() }) {
@@ -344,7 +368,7 @@ internal fun ScreenFrame(title: String, back: (() -> Unit)? = null, showLanguage
             Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(
                 WindowInsetsSides.Horizontal + WindowInsetsSides.Top)).padding(horizontal = 12.dp).heightIn(min = 60.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                if (back != null) IconButton(onClick = back) {
+                if (back != null) IconButton(onClick = back, modifier = Modifier.tvFocus()) {
                     Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.back))
                 }
                 if (showLanguage) ReceiverBrand(Modifier.padding(start = 4.dp).size(34.dp))
@@ -368,7 +392,7 @@ internal fun ErrorState(message: FailureReason, retry: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally) {
         PreferenceIcon(R.drawable.ic_info, MaterialTheme.colorScheme.error)
         Text(message.localized(), Modifier.widthIn(max = 440.dp), textAlign = TextAlign.Center)
-        Button(onClick = retry) {
+        Button(onClick = retry, modifier = Modifier.tvFocus().tvInitialFocus()) {
             Icon(painterResource(R.drawable.ic_refresh), null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.retry))

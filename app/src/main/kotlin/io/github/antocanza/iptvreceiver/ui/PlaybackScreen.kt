@@ -4,8 +4,10 @@ import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.ImageView
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -71,8 +73,10 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
     onGuide: (() -> Unit)? = null, title: String = "", leavePlayer: (() -> Unit)? = null) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val activity = LocalActivity.current
-    val pip = (activity as? MainActivity)?.pictureInPicture
+    val tv = LocalTv.current
+    val pip = if (tv) null else (activity as? MainActivity)?.pictureInPicture
     val inPip = pip?.presenting == true
+    if (tv && leavePlayer != null) BackHandler(onBack = leavePlayer)
     val player = model.player
     val recoveryState by model.recoveryState.collectAsStateWithLifecycle()
     val keepScreenOn by model.keepScreenOn.collectAsStateWithLifecycle()
@@ -87,7 +91,7 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
     var buffering by remember(player) { mutableStateOf(player.playbackState == Player.STATE_BUFFERING) }
     var invalidStreamScheme by remember(player) { mutableStateOf(isInvalidStream(player.playerError)) }
     var decodingFailure by remember(player) { mutableStateOf(isDecodingFailure(player.playerError)) }
-    DisposableEffect(player, lifecycle) {
+    DisposableEffect(player, lifecycle, pip) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 buffering = playbackState == Player.STATE_BUFFERING
@@ -112,7 +116,9 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
         onDispose {
             lifecycle.removeObserver(observer)
             player.removeListener(listener)
-            if (activity?.isChangingConfigurations == false) {
+            // TV has no PiP controller to pause a session detached by navigation.
+            if (tv) model.onHostStopped(activity?.isChangingConfigurations == true)
+            else if (activity?.isChangingConfigurations == false) {
                 activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
         }
@@ -133,21 +139,32 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
         onDispose { bars?.show(WindowInsetsCompat.Type.systemBars()) }
     }
     val colors = MaterialTheme.colorScheme
+    val reconnecting = recoveryState == PlaybackRecoveryState.RECONNECTING
+    val terminalFailure = !reconnecting && (failed || recoveryState == PlaybackRecoveryState.FAILED)
     Box(Modifier.fillMaxSize().background(colors.scrim)) {
         AndroidView(factory = { DisplayPlayerView(it).apply {
+            useController = !tv && !inPip
             this.player = player
             setEnableComposeSurfaceSyncWorkaround(true)
-            useController = !inPip
-            setShowSubtitleButton(false)
-            setShowNextButton(false)
-            setShowPreviousButton(false)
-            styleController(colors)
-            findViewById<View>(PlayerR.id.exo_settings)?.visibility = View.GONE
             setVideoDisplay(display)
-            setFullscreenButtonState(fullscreen)
-            setFullscreenButtonClickListener(onFullscreenChange)
+            if (tv) {
+                // Keep the native video/subtitle surface, but let the TV overlay own every remote event.
+                descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                isFocusable = false
+                isClickable = false
+            } else {
+                setShowSubtitleButton(false)
+                setShowNextButton(false)
+                setShowPreviousButton(false)
+                styleController(colors)
+                findViewById<View>(PlayerR.id.exo_settings)?.visibility = View.GONE
+                setFullscreenButtonState(fullscreen)
+                setFullscreenButtonClickListener(onFullscreenChange)
+            }
         } }, modifier = Modifier.fillMaxSize(), update = {
             if (it.player !== player) it.player = player
+            it.setVideoDisplay(display)
+            if (tv) return@AndroidView
             pip?.setSourceView(it)
             it.useController = !inPip
             if (inPip) it.hideController()
@@ -155,7 +172,6 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
             it.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { controlsVisible = controllerView.isControllerFullyVisible })
             controlsVisible = it.isControllerFullyVisible
             it.findViewById<View>(PlayerR.id.exo_settings)?.visibility = View.GONE
-            it.setVideoDisplay(display)
             // Media3 reports programmatic state changes to its click listener too.
             // Suppress that callback so an automatic rotation never locks orientation.
             it.setFullscreenButtonClickListener(null)
@@ -167,10 +183,10 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
             it.setFullscreenButtonClickListener(null)
             it.player = null
         })
-        if (!inPip) PlaybackTools(model, onGuide, controlsVisible, title = title, back = leavePlayer.takeIf { fullscreen },
+        if (tv) {
+            if (!terminalFailure) TvPlaybackControls(model, onGuide, title, leavePlayer)
+        } else if (!inPip) PlaybackTools(model, onGuide, controlsVisible, title = title, back = leavePlayer.takeIf { fullscreen },
             onPictureInPicture = pip?.takeIf { it.supported }?.let { { it.enter() } })
-        val reconnecting = recoveryState == PlaybackRecoveryState.RECONNECTING
-        val terminalFailure = !reconnecting && (failed || recoveryState == PlaybackRecoveryState.FAILED)
         if (terminalFailure) {
             if (!inPip) PlaybackFailure(Modifier.align(Alignment.Center), message = when {
                 invalidStreamScheme -> FailureReason.INVALID_STREAM.localized()
@@ -184,7 +200,7 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
         } else if (reconnecting || buffering) {
             if (inPip) CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), strokeWidth = 3.dp)
             else PlaybackLoading(Modifier.align(Alignment.Center).offset {
-                IntOffset(0, if (controlsVisible) (-60).dp.roundToPx() else 0)
+                IntOffset(0, if (!tv && controlsVisible) (-60).dp.roundToPx() else 0)
             }, reconnecting = reconnecting)
         }
     }
@@ -229,7 +245,7 @@ private fun PlaybackFailure(modifier: Modifier, message: String, retry: () -> Un
             Icon(painterResource(R.drawable.ic_info), null, tint = MaterialTheme.colorScheme.error)
             Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-            Button(onClick = retry, modifier = Modifier.heightIn(min = 48.dp)) {
+            Button(onClick = retry, modifier = Modifier.heightIn(min = 48.dp).tvInitialFocus().tvFocus()) {
                 Icon(painterResource(R.drawable.ic_refresh), null, Modifier.size(20.dp))
                 Text(stringResource(R.string.retry), Modifier.padding(start = 8.dp))
             }
@@ -238,7 +254,8 @@ private fun PlaybackFailure(modifier: Modifier, message: String, retry: () -> Un
 }
 
 @Composable
-internal fun inPictureInPicture(): Boolean = (LocalActivity.current as? MainActivity)?.pictureInPicture?.presenting == true
+internal fun inPictureInPicture(): Boolean = !LocalTv.current &&
+    (LocalActivity.current as? MainActivity)?.pictureInPicture?.presenting == true
 
 private fun isInvalidStream(error: PlaybackException?): Boolean =
     generateSequence<Throwable>(error) { it.cause }.any { it is InvalidStreamSchemeException }

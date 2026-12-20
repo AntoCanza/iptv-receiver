@@ -7,7 +7,7 @@ LG webOS and Samsung Tizen, with installed applications and performance assessed
 each platform. The platform expansion below is a design direction, not a claim that
 those additional clients or their playback integrations have been implemented.
 
-- Phones and tablets first; Android TV after the mobile release criteria are met.
+- One Android package for phones, tablets and TV. A TV launcher entry selects the same activity.
 - Native Kotlin, Jetpack Compose, lifecycle-aware ViewModels, coroutines and Flow.
 - Xtream-compatible provider login: HTTP or HTTPS base URL, username and password.
 - No separate application account or backend in the initial release.
@@ -16,9 +16,15 @@ those additional clients or their playback integrations have been implemented.
 - Android 8.0 (API 26) minimum; compile SDK 37.2, target API 36 and Build Tools 36.0.0.
 - Device language by default, English fallback and ten selectable interface languages; see [localization](LOCALIZATION.md).
 
-The current application is 0.1.19 (versionCode 20). The build pins AGP 9.4.1, Gradle 9.8.2, Kotlin/Compose compiler plugin 2.4.21 and Media3 1.11.1. CI uses JDK 21 and the application targets Java 17 bytecode. The version catalog, Wrapper properties and app Gradle file are authoritative; see the [build settings](../README.md#run-locally). AGP provides built-in Kotlin for Android; do not also apply `org.jetbrains.kotlin.android`.
+The current application is 0.2.0 (versionCode 21). The build pins AGP 9.4.1, Gradle 9.8.2, Kotlin/Compose compiler plugin 2.4.21 and Media3 1.11.1. CI uses JDK 21 and the application targets Java 17 bytecode. The version catalog, Wrapper properties and app Gradle file are authoritative; see the [build settings](../README.md#run-locally). AGP provides built-in Kotlin for Android; do not also apply `org.jetbrains.kotlin.android`.
 
 Lint treats correctness warnings as errors. Dependency-version and target-SDK migration notices remain informational. Dependencies are handled through Dependabot review; the deliberately pinned API 36 target must be reviewed against current platform/store requirements before release. This avoids an unrelated upstream release unexpectedly breaking a development build.
+
+## TV navigation
+
+The configuration UI mode selects TV independently of width, orientation and night mode. A tablet in landscape keeps the touch layout. The TV Home and catalog grids share the same session, filtered repositories, view models, watch progress and download storage as mobile. Search and credential editors activate on explicit selection.
+
+The TV grid follows column indices and restores a content key with a bounded index fallback. TV controls draw a two-tone outline at the active focus target. Screen entry waits for the resumed navigation entry. Video uses the existing Media3 engine with a remote transport and no automatic picture-in-picture. Opening the guide from a live player pauses it. Returning resumes the previous play state.
 
 ## Platform expansion
 

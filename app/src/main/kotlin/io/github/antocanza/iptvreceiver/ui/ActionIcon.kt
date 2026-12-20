@@ -30,7 +30,7 @@ internal fun ActionIcon(@DrawableRes icon: Int, label: String, modifier: Modifie
     caption: String? = null, onClick: () -> Unit) {
     TooltipBox(positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
         tooltip = { PlainTooltip { Text(label) } }, state = rememberTooltipState()) {
-        val target = modifier.semantics {
+        val target = modifier.tvFocus().semantics {
             selected?.let { this.selected = it }
             stateLabel?.let { stateDescription = it }
         }

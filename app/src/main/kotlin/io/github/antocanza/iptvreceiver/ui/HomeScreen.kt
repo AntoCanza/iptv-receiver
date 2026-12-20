@@ -3,6 +3,7 @@ package io.github.antocanza.iptvreceiver.ui
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -14,6 +15,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
@@ -61,6 +66,10 @@ internal fun HomeScreen(connectionName: String, history: HistoryState, browse: (
     search: () -> Unit, settings: () -> Unit, guide: () -> Unit, openHistory: () -> Unit, downloads: () -> Unit,
     resume: (WatchTarget) -> Unit) {
     val recent = remember(history) { continueWatching(history) }
+    if (LocalTv.current) {
+        TvHome(connectionName, recent, browse, search, settings, guide, openHistory, downloads, resume)
+        return
+    }
     val colors = MaterialTheme.colorScheme
     val gradient = Brush.verticalGradient(listOf(Color(0xFF101D32), colors.background))
     BoxWithConstraints(Modifier.fillMaxSize().background(gradient).safeDrawingPadding(),
@@ -186,6 +195,83 @@ internal fun HomeScreen(connectionName: String, history: HistoryState, browse: (
     }
 }
 
+/** Fixed columns keep each primary destination directly above its secondary action. */
+@Composable
+private fun TvHome(connectionName: String, recent: List<WatchHistoryEntry>, browse: (ContentType) -> Unit,
+    search: () -> Unit, settings: () -> Unit, guide: () -> Unit, history: () -> Unit, downloads: () -> Unit,
+    resume: (WatchTarget) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val first = ContentType.LIVE.name
+    var last by rememberSaveable { mutableStateOf(first) }
+    val start = remember { last }
+    val ids = recent.map { "resume:" + it.target.key.joinToString("\u0000") }
+    val target = if (start.startsWith("resume:") && start !in ids) first else start
+    val gap = 16.dp
+    BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF13243D), colors.background)))
+        .safeDrawingPadding().padding(horizontal = 38.dp)) {
+        val width = maxWidth
+        val height = (maxHeight - if (recent.isEmpty()) 224.dp else 348.dp).coerceIn(150.dp, 300.dp)
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(gap)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ReceiverBrand(Modifier.size(44.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
+                    Text(connectionName, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                FilledTonalButton(onClick = { last = "search"; search() }, shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.tvFocus().tvInitialFocus(target == "search").heightIn(min = 48.dp)) {
+                    Icon(painterResource(R.drawable.ic_search), null)
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(R.string.home_search))
+                }
+                FilledTonalButton(onClick = { last = "settings"; settings() }, shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.tvFocus().tvInitialFocus(target == "settings").heightIn(min = 48.dp)) {
+                    Icon(painterResource(R.drawable.ic_settings), null)
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(R.string.settings))
+                }
+            }
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                ContentType.entries.forEach { type ->
+                    Destination(type, height, true, Modifier.weight(1f).fillMaxHeight().tvFocus().tvInitialFocus(target == type.name)) {
+                        last = type.name
+                        browse(type)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                listOf(Triple(R.drawable.ic_calendar, R.string.tv_guide, guide),
+                    Triple(R.drawable.ic_history, R.string.watch_history, history),
+                    Triple(R.drawable.ic_download, R.string.downloads, downloads)).forEach { (icon, label, open) ->
+                    val id = label.toString()
+                    Surface(onClick = { last = id; open() }, shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerHigh,
+                        modifier = Modifier.weight(1f).fillMaxHeight().tvFocus().tvInitialFocus(target == id)) {
+                        PreferenceRow(icon, stringResource(label), minHeight = 66.dp) {
+                            Icon(painterResource(R.drawable.ic_chevron_right), null, tint = colors.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+            if (recent.isNotEmpty()) {
+                Text(stringResource(R.string.continue_watching), style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() })
+                // This shelf is capped at eight. Keep all focus targets attached during reordering.
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    val slots = minOf(recent.size, 3)
+                    val tile = (width - gap * (slots - 1)) / slots
+                    recent.forEachIndexed { index, entry ->
+                        val id = ids[index]
+                        ResumeTile(entry, tile, { last = id; resume(it) }, Modifier.tvFocus().tvInitialFocus(id == target))
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun Destination(type: ContentType, minHeight: Dp, wide: Boolean, modifier: Modifier, open: () -> Unit) {
     val scene = when (type) {
@@ -226,11 +312,11 @@ private fun Destination(type: ContentType, minHeight: Dp, wide: Boolean, modifie
 }
 
 @Composable
-private fun ResumeTile(entry: WatchHistoryEntry, width: Dp, resume: (WatchTarget) -> Unit) {
+private fun ResumeTile(entry: WatchHistoryEntry, width: Dp, resume: (WatchTarget) -> Unit, modifier: Modifier = Modifier) {
     val target = entry.target
     val progress = checkNotNull(entry.progress)
     val colors = MaterialTheme.colorScheme
-    Surface(onClick = { resume(target) }, modifier = Modifier.width(width),
+    Surface(onClick = { resume(target) }, modifier = modifier.width(width),
         color = colors.surfaceContainer, shape = MaterialTheme.shapes.medium) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {

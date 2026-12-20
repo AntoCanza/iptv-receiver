@@ -13,7 +13,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import io.github.antocanza.iptvreceiver.R
 
 @Composable
-internal fun SecretField(value: String, changed: (String) -> Unit, label: String, enabled: Boolean) {
+internal fun SecretField(value: String, changed: (String) -> Unit, label: String, enabled: Boolean, initial: Boolean = false) {
+    if (LocalTv.current) {
+        TvInput(label, R.drawable.ic_lock, value, changed, enabled, initial, KeyboardType.Password)
+        return
+    }
     var visible by remember { mutableStateOf(false) }
     OutlinedTextField(value, changed, Modifier.fillMaxWidth(), label = { Text(label) }, enabled = enabled, singleLine = true,
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),

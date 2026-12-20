@@ -3,6 +3,7 @@ package io.github.antocanza.iptvreceiver.ui
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,8 +17,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -25,6 +35,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.antocanza.iptvreceiver.R
 import io.github.antocanza.iptvreceiver.data.PlaybackProgress
@@ -34,6 +45,15 @@ import io.github.antocanza.iptvreceiver.model.ContentMetadata
 import io.github.antocanza.iptvreceiver.model.Episode
 import io.github.antocanza.iptvreceiver.model.Season
 import io.github.antocanza.iptvreceiver.model.artworkUrls
+import kotlinx.coroutines.launch
+
+private enum class DetailControl { Primary, Episode, Restart, Mark, Download, Season }
+
+/** The TV's pinned play button and highlighted episode must always describe the same action. */
+internal fun tvSeasonEpisode(episodes: List<Episode>, focusedId: String?, suggested: Episode?): Episode? =
+    episodes.firstOrNull { it.id == focusedId }
+        ?: episodes.firstOrNull { it.id == suggested?.id }
+        ?: episodes.firstOrNull()
 
 @Composable
 internal fun DetailsScreen(
@@ -59,17 +79,21 @@ internal fun DetailsScreen(
     val poster = movie?.item?.artworkUrls ?: series?.imageUrls?.ifEmpty { item.artworkUrls } ?: item.artworkUrls
     val description = movie?.description ?: series?.description.orEmpty()
     val seasons = remember(series) { series?.episodes?.map { it.season }?.distinct()?.sorted().orEmpty() }
-    val continuation = remember(series, progress.entries) { continueEpisode(item, series?.episodes.orEmpty(), progress.entries) }
+    val tv = LocalTv.current
+    val suggested = remember(series, progress.entries) { continueEpisode(item, series?.episodes.orEmpty(), progress.entries) }
     val movieProgress = progress.entries[WatchTarget(item).key]
     val progressReady = !progress.busy && !progress.failed
     var selectedSeason by rememberSaveable(item.id) { mutableStateOf<Int?>(null) }
     LaunchedEffect(item.id, series, progressReady) {
-        if (selectedSeason == null && progressReady) selectedSeason = continuation?.season ?: seasons.firstOrNull()
+        if (!tv && selectedSeason == null && progressReady) selectedSeason = suggested?.season ?: seasons.firstOrNull()
     }
-    val seasonNumber = selectedSeason?.takeIf { it in seasons } ?: continuation?.season ?: seasons.firstOrNull()
+    val seasonNumber = selectedSeason?.takeIf { it in seasons } ?: suggested?.season ?: seasons.firstOrNull()
     val seasonInfo = series?.seasons?.firstOrNull { it.number == seasonNumber }
     val episodes = remember(series, seasonNumber) { series?.episodes?.filter { it.season == seasonNumber }
         ?.sortedWith(compareBy<Episode> { it.number }.thenBy { it.id }).orEmpty() }
+    var selectedEpisodeId by rememberSaveable(item.id) { mutableStateOf<String?>(null) }
+    var control by rememberSaveable(item.id) { mutableStateOf(DetailControl.Primary) }
+    val continuation = if (tv) tvSeasonEpisode(episodes, selectedEpisodeId, suggested) else suggested
     val listState = rememberLazyListState()
     val visibleKeys by remember { derivedStateOf {
         listState.layoutInfo.visibleItemsInfo.filter {
@@ -82,12 +106,27 @@ internal fun DetailsScreen(
     val showAbout = series == null || seasons.isEmpty() || (hasAbout && about)
     val canPlay = progressReady && !progress.saving
     val currentPoint = if (continuation != null) progress.entries[WatchTarget(item, continuation).key] else movieProgress
+    val primaryRequester = remember { FocusRequester() }
+    val toList = if (LocalLayoutDirection.current == LayoutDirection.Ltr) Key.DirectionRight else Key.DirectionLeft
+    fun focusEpisode(episode: Episode, action: DetailControl) {
+        selectedSeason = episode.season
+        selectedEpisodeId = episode.id
+        control = action
+    }
     val primary: @Composable () -> Unit = {
         if (movie != null || continuation != null) {
+            val intoList = if (!tv) Modifier else Modifier.focusRequester(primaryRequester).onPreviewKeyEvent { event ->
+                if (event.key != toList || showAbout || continuation == null) false
+                else {
+                    if (event.type == KeyEventType.KeyDown) focusEpisode(continuation, DetailControl.Episode)
+                    true
+                }
+            }
             Button(onClick = {
                 if (movie != null) playMovie(movie.item, false)
                 else if (continuation != null) playEpisode(continuation, false)
-            }, enabled = canPlay, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+            }, enabled = canPlay, modifier = intoList.fillMaxWidth().heightIn(min = 52.dp)
+                .tvLibraryFocus(canPlay && control == DetailControl.Primary) { control = DetailControl.Primary }) {
                 Icon(painterResource(R.drawable.ic_play), null)
                 Text(watchPlayLabel(currentPoint), Modifier.padding(start = 8.dp))
             }
@@ -98,6 +137,16 @@ internal fun DetailsScreen(
         val scale = LocalDensity.current.fontScale
         val wide = maxWidth >= 780.dp && maxHeight >= 360.dp && scale <= 1.35f
         val small = maxWidth < 410.dp || scale > 1.3f
+        if (tv && !showAbout && continuation != null && control != DetailControl.Primary && control != DetailControl.Season) {
+            // A resumed episode may not yet be composed in a long season.
+            LaunchedEffect(continuation.id, wide) {
+                withFrameNanos { }
+                if ("episode:${continuation.id}" !in visibleKeys) {
+                    val preceding = (if (wide) 0 else 1) + (if (hasAbout) 1 else 0) + 1
+                    listState.scrollToItem(preceding + episodes.indexOf(continuation))
+                }
+            }
+        }
         val overview: @Composable (Boolean) -> Unit = { visible ->
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -115,15 +164,18 @@ internal fun DetailsScreen(
                 if (progress.busy || progress.saving) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (progress.failed) {
                     Text(stringResource(R.string.watch_progress_error), color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = retryProgress) { Text(stringResource(R.string.retry)) }
+                    TextButton(onClick = retryProgress, modifier = Modifier.tvFocus().tvInitialFocus()) {
+                        Text(stringResource(R.string.retry))
+                    }
                 } else if (progressReady && movie != null) {
                     WatchProgressSummary(movieProgress)
                 } else if (progressReady && continuation != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (progress.entries.isEmpty()) {
+                        if (progress.entries.isEmpty() || (tv && suggested != continuation)) {
                             Text(stringResource(R.string.season_number, continuation.season),
                                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
                             Text(episodeLabel(continuation), style = MaterialTheme.typography.titleMedium)
+                            if (tv && currentPoint != null) WatchProgressSummary(currentPoint)
                         } else {
                             Text(stringResource(R.string.watch_continue_episode, continuation.season, continuation.number),
                                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
@@ -142,17 +194,20 @@ internal fun DetailsScreen(
                 if (movie != null) item(key = "movie-actions") {
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (progressReady) {
-                            if (movieProgress != null) TextButton(onClick = { playMovie(movie.item, true) }, enabled = canPlay) {
+                            if (movieProgress != null) TextButton(onClick = { playMovie(movie.item, true) }, enabled = canPlay,
+                                modifier = Modifier.tvLibraryFocus(canPlay && control == DetailControl.Restart) { control = DetailControl.Restart }) {
                                 Icon(painterResource(R.drawable.ic_history), null, Modifier.size(18.dp))
                                 Text(stringResource(R.string.restart_action), Modifier.padding(start = 6.dp))
                             }
-                            TextButton(onClick = { setWatched(null, movieProgress?.watched != true) }, enabled = canPlay) {
+                            TextButton(onClick = { setWatched(null, movieProgress?.watched != true) }, enabled = canPlay,
+                                modifier = Modifier.tvLibraryFocus(canPlay && control == DetailControl.Mark) { control = DetailControl.Mark }) {
                                 Icon(painterResource(R.drawable.ic_check_circle), null, Modifier.size(18.dp))
                                 Text(stringResource(if (movieProgress?.watched == true) R.string.watch_mark_unwatched else R.string.watch_mark_watched),
                                     Modifier.padding(start = 6.dp))
                             }
                         }
-                        DownloadAction(WatchTarget(movie.item), downloaded, downloadBusy, download, openDownloads)
+                        DownloadAction(WatchTarget(movie.item), downloaded, downloadBusy, download, openDownloads,
+                            modifier = Modifier.tvLibraryFocus(!downloadBusy && control == DetailControl.Download) { control = DetailControl.Download })
                     }
                 }
                 if (series != null && seasons.isNotEmpty() && hasAbout) item(key = "section") {
@@ -175,13 +230,28 @@ internal fun DetailsScreen(
                         val count = if (progressReady) stringResource(R.string.watch_season_count,
                             episodes.count { progress.entries[WatchTarget(item, it).key]?.watched == true }, episodes.size)
                             else stringResource(R.string.season_episode_count, episodes.size)
-                        SeasonPicker(seasons, series.seasons, seasonNumber, count) { selectedSeason = it }
+                        SeasonPicker(seasons, series.seasons, seasonNumber, count,
+                            Modifier.tvLibraryFocus(control == DetailControl.Season) { control = DetailControl.Season }) {
+                            selectedSeason = it
+                            selectedEpisodeId = null
+                        }
                         seasonInfo?.description?.takeIf { it.isNotBlank() }?.let { Synopsis(it, collapsedLines = 2) }
                     }
                     items(episodes, key = { "episode:${it.id}" }) { episode ->
                         val target = WatchTarget(item, episode)
                         val point = progress.entries[target.key]
-                        EpisodeCard(episode, point, progressReady, canPlay, small,
+                        if (tv) TvEpisodeCard(episode, point, progressReady, canPlay,
+                            visible = "episode:${episode.id}" in visibleKeys,
+                            active = control.takeIf { continuation == episode },
+                            primary = primaryRequester.takeIf { wide && canPlay },
+                            play = { restart -> playEpisode(episode, restart) },
+                            mark = { setWatched(episode, point?.watched != true) },
+                            onFocus = { focusEpisode(episode, it) }) {
+                            DownloadAction(target, downloaded, downloadBusy, download, openDownloads, compact = true,
+                                modifier = Modifier.tvLibraryFocus(!downloadBusy && continuation == episode && control == DetailControl.Download) {
+                                    focusEpisode(episode, DetailControl.Download)
+                                })
+                        } else EpisodeCard(episode, point, progressReady, canPlay, small,
                             visible = "episode:${episode.id}" in visibleKeys,
                             play = { restart -> playEpisode(episode, restart) },
                             mark = { setWatched(episode, point?.watched != true) }) {
@@ -215,7 +285,8 @@ internal fun DetailsScreen(
 }
 
 @Composable
-private fun SeasonPicker(seasons: List<Int>, metadata: List<Season>, selected: Int, count: String, onSelect: (Int) -> Unit) {
+private fun SeasonPicker(seasons: List<Int>, metadata: List<Season>, selected: Int, count: String, modifier: Modifier,
+    onSelect: (Int) -> Unit) {
     var choosing by remember { mutableStateOf(false) }
     val labels = remember(metadata) { metadata.associate { it.number to it.name } }
     val selectedLabel = labels[selected]?.takeIf { it.isNotBlank() } ?: stringResource(R.string.season_number, selected)
@@ -223,7 +294,7 @@ private fun SeasonPicker(seasons: List<Int>, metadata: List<Season>, selected: I
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (seasons.size == 1) Text(selectedLabel, Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.titleMedium)
         else Box {
-            FilledTonalButton(onClick = { choosing = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+            FilledTonalButton(onClick = { choosing = true }, modifier = modifier.heightIn(min = 48.dp)) {
                 Text(selectedLabel, Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Icon(painterResource(R.drawable.ic_expand_more), null, Modifier.padding(start = 8.dp))
             }
@@ -231,6 +302,7 @@ private fun SeasonPicker(seasons: List<Int>, metadata: List<Season>, selected: I
                 seasons.forEach { number ->
                     val name = labels[number]?.takeIf { it.isNotBlank() } ?: stringResource(R.string.season_number, number)
                     DropdownMenuItem(text = { Text(name) }, onClick = { onSelect(number); choosing = false },
+                        modifier = Modifier.tvFocus().tvInitialFocus(selected == number),
                         trailingIcon = { RadioButton(selected = selected == number, onClick = null) })
                 }
             }
@@ -244,6 +316,60 @@ private fun SeasonPicker(seasons: List<Int>, metadata: List<Season>, selected: I
 private fun episodeLabel(episode: Episode) = stringResource(R.string.episode_number, episode.number,
     episode.title.ifBlank { stringResource(R.string.untitled) })
 
+/** Keep the same action in a vertical lane. Up and Down on Play never cross a row of secondary controls. */
+@Composable
+private fun TvEpisodeCard(episode: Episode, point: PlaybackProgress?, ready: Boolean, enabled: Boolean, visible: Boolean,
+    active: DetailControl?, primary: FocusRequester?, play: (Boolean) -> Unit, mark: () -> Unit,
+    onFocus: (DetailControl) -> Unit, download: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val label = stringResource(R.string.action_for_title, watchPlayLabel(point), episode.title)
+    val returnToPlay = if (primary == null) Modifier else Modifier.focusProperties { start = primary }
+    Row(Modifier.fillMaxWidth().background(colors.surfaceContainer, MaterialTheme.shapes.medium).padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(returnToPlay.weight(1f)
+            .tvLibraryFocus(enabled && active == DetailControl.Episode) { onFocus(DetailControl.Episode) }
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = label) { play(false) }.padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(contentAlignment = Alignment.Center) {
+                if (episode.imageUrls.isNotEmpty()) ProviderArtwork(episode.imageUrls,
+                    Modifier.width(72.dp).clip(MaterialTheme.shapes.small), visible = visible)
+                Icon(painterResource(R.drawable.ic_play), contentDescription = null,
+                    modifier = Modifier.background(colors.primaryContainer, CircleShape).padding(5.dp), tint = colors.primary)
+            }
+            EpisodeSummary(episode, point, ready)
+        }
+        if (ready) {
+            if (point != null) {
+                val restart = stringResource(R.string.action_for_title, stringResource(R.string.restart_action), episode.title)
+                if (enabled) ActionIcon(R.drawable.ic_history, restart,
+                    Modifier.tvLibraryFocus(active == DetailControl.Restart) { onFocus(DetailControl.Restart) }) { play(true) }
+                else Spacer(Modifier.size(48.dp))
+            }
+            val action = stringResource(if (point?.watched == true) R.string.watch_mark_unwatched else R.string.watch_mark_watched)
+            if (enabled) ActionIcon(R.drawable.ic_check_circle, stringResource(R.string.action_for_title, action, episode.title),
+                Modifier.tvLibraryFocus(active == DetailControl.Mark) { onFocus(DetailControl.Mark) },
+                selected = point?.watched == true, onClick = mark)
+            else Spacer(Modifier.size(48.dp))
+        }
+        Box(Modifier.widthIn(max = 112.dp)) { download() }
+    }
+}
+
+@Composable
+private fun RowScope.EpisodeSummary(episode: Episode, point: PlaybackProgress?, ready: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(episodeLabel(episode), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        episode.durationSeconds?.let {
+            Text(stringResource(R.string.metadata_minutes, (it + 59) / 60),
+                style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+        }
+        if (episode.description.isNotBlank()) Text(episode.description, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        if (ready) WatchProgressSummary(point)
+    }
+}
+
 @Composable
 private fun EpisodeCard(episode: Episode, point: PlaybackProgress?, ready: Boolean, enabled: Boolean, small: Boolean,
     visible: Boolean, play: (Boolean) -> Unit, mark: () -> Unit, download: @Composable () -> Unit) {
@@ -255,16 +381,7 @@ private fun EpisodeCard(episode: Episode, point: PlaybackProgress?, ready: Boole
             .padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (episode.imageUrls.isNotEmpty() && !small) ProviderArtwork(episode.imageUrls,
                 Modifier.width(102.dp).clip(MaterialTheme.shapes.small), visible = visible)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(episodeLabel(episode), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                episode.durationSeconds?.let {
-                    Text(stringResource(R.string.metadata_minutes, (it + 59) / 60),
-                        style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                }
-                if (episode.description.isNotBlank()) Text(episode.description, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                if (ready) WatchProgressSummary(point)
-            }
+            EpisodeSummary(episode, point, ready)
             Box(Modifier.size(44.dp).background(if (enabled) colors.primaryContainer else colors.surfaceContainerHigh, CircleShape),
                 contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_play), null, tint = if (enabled) colors.onPrimaryContainer else colors.onSurfaceVariant)
@@ -294,31 +411,56 @@ private fun EpisodeCard(episode: Episode, point: PlaybackProgress?, ready: Boole
 internal fun Synopsis(text: String, collapsedLines: Int = 5) {
     var expanded by rememberSaveable(text) { mutableStateOf(false) }
     var overflows by remember(text) { mutableStateOf(false) }
+    val tv = LocalTv.current
     Column {
-        Text(text, maxLines = if (expanded) Int.MAX_VALUE else collapsedLines, overflow = TextOverflow.Ellipsis,
+        Text(text, maxLines = if (expanded && !tv) Int.MAX_VALUE else collapsedLines, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow })
-        if (overflows || expanded) TextButton(onClick = { expanded = !expanded }) {
+        if (overflows || expanded) TextButton(onClick = { expanded = !expanded }, modifier = Modifier.tvFocus()) {
             Icon(painterResource(if (expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more), contentDescription = null)
             Text(stringResource(if (expanded) R.string.metadata_show_less else R.string.metadata_read_more), Modifier.padding(start = 8.dp))
         }
     }
+    if (expanded && tv) TvDetailsDialog(stringResource(R.string.watch_history_details), { expanded = false }) { Text(text) }
 }
 
 @Composable
 private fun Credits(metadata: ContentMetadata) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    val credits: @Composable () -> Unit = {
+        metadata.director?.let { Text(stringResource(R.string.metadata_director, it)) }
+        metadata.cast?.let { Text(stringResource(R.string.metadata_cast, it)) }
+        metadata.country?.let { Text(stringResource(R.string.metadata_country, it)) }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = { expanded = !expanded }) {
+        TextButton(onClick = { expanded = !expanded }, modifier = Modifier.tvFocus()) {
             Icon(painterResource(R.drawable.ic_info), contentDescription = null)
             Text(stringResource(if (expanded) R.string.metadata_show_less else R.string.metadata_more_details), Modifier.padding(start = 8.dp))
         }
         if (expanded) {
-            metadata.director?.let { Text(stringResource(R.string.metadata_director, it)) }
-            metadata.cast?.let { Text(stringResource(R.string.metadata_cast, it)) }
-            metadata.country?.let { Text(stringResource(R.string.metadata_country, it)) }
+            if (LocalTv.current) TvDetailsDialog(stringResource(R.string.metadata_more_details), { expanded = false }, credits)
+            else credits()
         }
     }
+}
+
+@Composable
+private fun TvDetailsDialog(title: String, dismiss: () -> Unit, content: @Composable () -> Unit) {
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = {
+        Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+    }, confirmButton = {
+        TextButton(onClick = dismiss, modifier = Modifier.tvFocus().tvInitialFocus().onPreviewKeyEvent {
+            val direction = when (it.key) {
+                Key.DirectionUp -> -1
+                Key.DirectionDown -> 1
+                else -> return@onPreviewKeyEvent false
+            }
+            if (it.type == KeyEventType.KeyDown) scope.launch { scroll.scrollBy(direction * scroll.viewportSize * 0.8f) }
+            true
+        }) { Text(stringResource(R.string.dismiss)) }
+    })
 }
 
 @Composable
@@ -328,7 +470,7 @@ private fun TrailerButton(url: String) {
     val unavailable = stringResource(R.string.metadata_trailer_unavailable)
     TextButton(onClick = {
         try { handler.openUri(url) } catch (_: IllegalArgumentException) { Toast.makeText(context, unavailable, Toast.LENGTH_SHORT).show() }
-    }, modifier = Modifier.fillMaxWidth()) {
+    }, modifier = Modifier.fillMaxWidth().tvFocus()) {
         Icon(painterResource(R.drawable.ic_trailer), contentDescription = null)
         Text(stringResource(R.string.metadata_watch_trailer), Modifier.padding(start = 8.dp))
     }

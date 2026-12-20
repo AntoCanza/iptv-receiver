@@ -1,5 +1,6 @@
 package io.github.antocanza.iptvreceiver.playback
 
+import io.github.antocanza.iptvreceiver.isTelevision
 import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
@@ -34,7 +35,8 @@ import java.util.UUID
 class PlaybackPictureInPicture(private val activity: ComponentActivity) : DefaultLifecycleObserver, Player.Listener {
     var presenting by mutableStateOf(false)
         private set
-    val supported: Boolean = activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    val supported: Boolean = !isTelevision(activity.resources.configuration.uiMode) &&
+        activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
     private var model: PlaybackViewModel? = null
     private var sourceView: View? = null
     private var token = ""

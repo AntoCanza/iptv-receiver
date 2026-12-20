@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Watch live TV, movies and series from your Xtream-compatible provider on an Android phone or tablet. Search your library, resume an episode, check the guide or save supported movies and episodes for offline viewing.
+Watch live TV, movies and series from your Xtream-compatible provider on an Android phone, tablet or TV. Search your library, resume an episode, check the guide or save supported movies and episodes for offline viewing.
 
 Bring your own provider account. The app does not include channels, media or a subscription.
 
@@ -10,13 +10,15 @@ Bring your own provider account. The app does not include channels, media or a s
 
 ## What you can do
 
+- **Navigate with a remote.** Android TV and Google TV use the same APK. The highlighted control responds to OK. Move directly between categories and titles, open Search to type, and press Back to return to the title you left. See [TV controls](docs/USER_GUIDE.md#android-tv-and-google-tv).
+
 - **Find something to watch.** Search channels, movies and series together from Home, or open a section to browse categories and filter by genre.
 - **Pick up where you left off.** Tap an unfinished movie or episode on Home to resume immediately. Open series details to choose a season or find the next unwatched episode.
 - **Watch offline.** Download supported movie/episode files, choose a local folder and manage saved media in Downloads. Completed downloads work without a provider login or internet connection.
 - **Check the TV guide.** Browse schedules and replay past programmes when your provider offers catch-up.
 - **Adjust playback.** Use fullscreen, picture sizing and the audio/subtitle tracks supplied by the stream. Live TV reconnects after temporary interruptions.
 - **Keep dialogue and action closer in volume.** [Volume leveling](docs/USER_GUIDE.md#volume-leveling) lifts quiet speech and softens sudden loud effects. It is on by default for streaming and downloads. Turn it off in Settings to hear the original mix.
-- **Keep watching while using other apps.** Go Home while playing, or use the Picture-in-picture button, for a movable floating video with play/pause and supported seeking. Android 12+ also supports pinch resizing. Closing the window or locking the phone pauses playback. See the [floating-window guide](docs/USER_GUIDE.md#picture-in-picture) for gestures, permissions and troubleshooting.
+- **Keep watching while using other apps on mobile.** Go Home while playing, or use the Picture-in-picture button, for a movable floating video with play/pause and supported seeking. Android 12+ also supports pinch resizing. Closing the window or locking the phone pauses playback. See the [floating-window guide](docs/USER_GUIDE.md#picture-in-picture) for gestures, permissions and troubleshooting.
 - **Let the screen rest.** Playback keeps it awake; pausing, finishing or stopping lets Android's normal inactivity timeout take over. Buffering and reconnects receive a bounded grace period.
 - **Make it yours.** Choose from ten interface languages, optionally remember an encrypted connection and manage password-protected parental controls. Adult content is blocked by default.
 
@@ -30,7 +32,7 @@ History and viewing progress stay on your device, separately for each provider a
 
 Install updates over your existing copy to keep local data; the signing certificate must match. The [latest release](https://github.com/AntoCanza/iptv-receiver/releases/latest) includes a checksum and its source commit.
 
-This is a development build for phones and tablets, available through GitHub Releases. Google Play and dedicated TV/desktop clients remain planned. Selected playback flows have been checked on a Pixel 9 Pro XL; broader compatibility is still being tested. See [verification](docs/VERIFICATION.md) and the [roadmap](docs/ROADMAP.md).
+This Android development build covers phones, tablets and Android TV. Check the version on GitHub Releases before installing. The TV interface requires 0.2.0 or later. Google Play distribution and clients for other operating systems remain planned. Selected playback flows have been checked on a Pixel 9 Pro XL; broader compatibility is still being tested. See [verification](docs/VERIFICATION.md) and the [roadmap](docs/ROADMAP.md).
 
 ## Watch offline
 

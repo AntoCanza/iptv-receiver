@@ -81,7 +81,7 @@ internal fun CatalogRefinements(
                         sorts.forEach { option ->
                             DropdownMenuItem(text = { Text(option.label()) }, onClick = { sorting = false; onSort(option) },
                                 trailingIcon = { RadioButton(selected = sort == option, onClick = null) },
-                                modifier = Modifier.semantics { selected = sort == option })
+                                modifier = Modifier.tvFocus().tvInitialFocus(sort == option).semantics { selected = sort == option })
                         }
                     }
                 }
@@ -92,11 +92,11 @@ internal fun CatalogRefinements(
                         DropdownMenuItem(text = { Text(stringResource(R.string.catalog_all_genres)) },
                             onClick = { filtering = false; onGenre(null) },
                             trailingIcon = { RadioButton(selected = genre == null, onClick = null) },
-                            modifier = Modifier.semantics { selected = genre == null })
+                            modifier = Modifier.tvFocus().tvInitialFocus(genre == null).semantics { selected = genre == null })
                         genres.forEach { option ->
                             DropdownMenuItem(text = { Text(option) }, onClick = { filtering = false; onGenre(option) },
                                 trailingIcon = { RadioButton(selected = genre == option, onClick = null) },
-                                modifier = Modifier.semantics { selected = genre == option })
+                                modifier = Modifier.tvFocus().tvInitialFocus(genre == option).semantics { selected = genre == option })
                         }
                     }
                 }
@@ -111,7 +111,7 @@ private fun RefinementButton(@DrawableRes icon: Int, label: String, description:
     Surface(onClick = click, shape = MaterialTheme.shapes.medium,
         color = if (active) colors.primaryContainer else colors.surfaceContainerHigh,
         contentColor = if (active) colors.onPrimaryContainer else colors.onSurface,
-        modifier = Modifier.semantics { contentDescription = description }) {
+        modifier = Modifier.tvFocus().semantics { contentDescription = description }) {
         Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(icon), null, Modifier.size(18.dp))

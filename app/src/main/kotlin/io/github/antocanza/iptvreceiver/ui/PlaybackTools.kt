@@ -6,6 +6,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,6 +15,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -67,7 +70,8 @@ class DisplayPlayerView @JvmOverloads constructor(context: Context, attrs: Attri
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 internal fun PlaybackTools(model: PlaybackViewModel, onGuide: (() -> Unit)?, visible: Boolean = true,
-    onPictureInPicture: (() -> Unit)? = null, title: String = "", back: (() -> Unit)? = null) {
+    onPictureInPicture: (() -> Unit)? = null, title: String = "", back: (() -> Unit)? = null,
+    firstTool: FocusRequester? = null) {
     val player = model.player
     val display by model.display.collectAsStateWithLifecycle()
     var tracks by remember(player) { mutableStateOf(player.currentTracks) }
@@ -107,7 +111,7 @@ internal fun PlaybackTools(model: PlaybackViewModel, onGuide: (() -> Unit)?, vis
             PlaybackAction(R.drawable.ic_info, stringResource(R.string.player_info)) { dialog = "info" },
             if (onPictureInPicture != null) PlaybackAction(R.drawable.ic_picture_in_picture, stringResource(R.string.player_pip),
                 onClick = onPictureInPicture) else null,
-        ), title, back)
+        ), title, back, firstTool)
     }
     when (dialog) {
         "display" -> AlertDialog(onDismissRequest = { dialog = null }, title = { Text(stringResource(R.string.player_display)) },
@@ -120,7 +124,9 @@ internal fun PlaybackTools(model: PlaybackViewModel, onGuide: (() -> Unit)?, vis
                                 VideoScale.FIT -> R.string.player_fit
                                 VideoScale.ZOOM -> R.string.player_zoom
                                 VideoScale.STRETCH -> R.string.player_stretch
-                            }), display.scale == scale) { model.setDisplay(display.copy(scale = scale)) }
+                            }), display.scale == scale, initial = display.scale == scale) {
+                                model.setDisplay(display.copy(scale = scale))
+                            }
                         }
                     }
                     SectionLabel(R.string.player_aspect)
@@ -131,7 +137,7 @@ internal fun PlaybackTools(model: PlaybackViewModel, onGuide: (() -> Unit)?, vis
                         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             for ((aspect, label) in listOf(VideoAspect.WIDE to "16:9", VideoAspect.CLASSIC to "4:3", VideoAspect.CINEMA to "21:9")) {
                                 val selected = display.aspect == aspect
-                                Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
+                                Box(Modifier.weight(1f).heightIn(min = 48.dp).tvFocus().clip(MaterialTheme.shapes.medium)
                                     .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest)
                                     .selectable(selected, role = Role.RadioButton) { model.setDisplay(display.copy(aspect = aspect)) },
                                     contentAlignment = Alignment.Center) {
@@ -142,7 +148,9 @@ internal fun PlaybackTools(model: PlaybackViewModel, onGuide: (() -> Unit)?, vis
                         }
                     }
                 }
-            }, confirmButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.dismiss)) } })
+            }, confirmButton = { TextButton(onClick = { dialog = null }, modifier = Modifier.tvFocus()) {
+                Text(stringResource(R.string.dismiss))
+            } })
         "subtitles", "audio" -> {
             val context = LocalContext.current
             val resources = LocalResources.current
@@ -165,10 +173,12 @@ internal fun PlaybackTools(model: PlaybackViewModel, onGuide: (() -> Unit)?, vis
         }
         "speed" -> AlertDialog(onDismissRequest = { dialog = null }, title = { Text(stringResource(R.string.player_speed)) },
             text = { Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
-                for (option in listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)) Choice("$option ×", speed == option) {
+                for (option in listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)) Choice("$option ×", speed == option, initial = speed == option) {
                     player.setPlaybackSpeed(option); dialog = null
                 }
-            } }, confirmButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.dismiss)) } })
+            } }, confirmButton = { TextButton(onClick = { dialog = null }, modifier = Modifier.tvFocus()) {
+                Text(stringResource(R.string.dismiss))
+            } })
         "info" -> StreamInfo(player) { dialog = null }
     }
 }
@@ -177,7 +187,7 @@ private class PlaybackAction(@DrawableRes val icon: Int, val label: String, val 
     val selected: Boolean? = null, val stateLabel: String? = null, val onClick: () -> Unit)
 
 @Composable
-private fun PlaybackToolbar(actions: List<PlaybackAction>, title: String, back: (() -> Unit)?) {
+private fun PlaybackToolbar(actions: List<PlaybackAction>, title: String, back: (() -> Unit)?, firstTool: FocusRequester?) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val style = MaterialTheme.typography.labelLarge
@@ -203,7 +213,8 @@ private fun PlaybackToolbar(actions: List<PlaybackAction>, title: String, back: 
             Surface(shape = MaterialTheme.shapes.large, color = background, contentColor = MaterialTheme.colorScheme.onSurface) {
                 FlowRow(Modifier.padding(4.dp), horizontalArrangement = Arrangement.End) {
                     actions.forEachIndexed { index, action ->
-                        ActionIcon(action.icon, action.label, selected = action.selected, stateLabel = action.stateLabel,
+                        val target = if (index == 0 && firstTool != null) Modifier.focusRequester(firstTool) else Modifier
+                        ActionIcon(action.icon, action.label, target, selected = action.selected, stateLabel = action.stateLabel,
                             onVideo = true, caption = action.caption.takeIf { labels[index] }, onClick = action.onClick)
                     }
                 }
@@ -229,8 +240,8 @@ private fun SectionLabel(label: Int) {
 }
 
 @Composable
-private fun Choice(title: String, selected: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
+private fun Choice(title: String, selected: Boolean, initial: Boolean = false, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).tvInitialFocus(initial).tvFocus().clip(MaterialTheme.shapes.medium)
         .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
         .selectable(selected = selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -279,7 +290,8 @@ private fun StreamInfo(player: Player, close: () -> Unit) {
             Info(R.string.player_bitrate, rate(audio?.averageBitrate))
             snapshot.third.groups.filter { it.type == C.TRACK_TYPE_AUDIO || it.type == C.TRACK_TYPE_TEXT }.forEach { group ->
                 for (i in 0 until group.length) {
-                    Text((if (group.isTrackSelected(i)) "✓ " else "") + names.getTrackName(group.getTrackFormat(i)))
+                    Text((if (group.isTrackSelected(i)) "✓ " else "") + names.getTrackName(group.getTrackFormat(i)),
+                        Modifier.infoLine())
                 }
             }
             HorizontalDivider()
@@ -287,12 +299,18 @@ private fun StreamInfo(player: Player, close: () -> Unit) {
             Info(R.string.player_seekable, stringResource(if (player.isCurrentMediaItemSeekable) R.string.player_yes else R.string.player_no))
             Text(stringResource(if (player.isCurrentMediaItemLive) R.string.live_tv else R.string.player_on_demand))
         }
-    }, confirmButton = { TextButton(onClick = close) { Text(stringResource(R.string.dismiss)) } })
+    }, confirmButton = { TextButton(onClick = close, modifier = Modifier.tvFocus()) {
+        Text(stringResource(R.string.dismiss))
+    } })
 }
+
+// Stream info can be taller than a TV viewport and has no scroll gestures on a remote.
+@Composable
+private fun Modifier.infoLine(): Modifier = if (LocalTv.current) tvFocus().focusable().padding(6.dp) else this
 
 @Composable
 private fun Info(label: Int, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth().infoLine(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(label), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
     }

@@ -1,13 +1,24 @@
 package io.github.antocanza.iptvreceiver.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -20,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -91,9 +103,20 @@ fun ProgrammeGuideScreen(model: GuideViewModel, channel: CatalogItem, watchLive:
     val conflicting = remember(state.programmes) { hasProgrammeOverlaps(state.programmes) }
     val current = remember(state.programmes, now) { unambiguousCurrentProgramme(state.programmes, now) }
     val list = rememberSaveable(query, showPast, saver = LazyListState.Saver) { LazyListState() }
+    val tv = LocalTv.current
+    // Keep the programme alongside the existing saved scroll position. A title can air more than once.
+    var lastProgramme by rememberSaveable(query, showPast) { mutableStateOf<String?>(null) }
+    var entering by remember { mutableStateOf(tv) }
+    val initialProgramme = if (entering && schedule.isNotEmpty()) {
+        schedule.values.asSequence().flatten().firstOrNull { it.guideKey() == lastProgramme }
+            ?: schedule.values.first().first()
+    } else null
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
-    fun finishSearch() { keyboard?.hide(); focus.clearFocus() }
+    fun finishSearch() {
+        keyboard?.hide()
+        if (!tv) focus.clearFocus()
+    }
     val density = LocalDensity.current
     val inlineTools = density.fontScale > 1.4f || with(density) { LocalWindowInfo.current.containerSize.height.toDp() < 480.dp }
     BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
@@ -105,11 +128,14 @@ fun ProgrammeGuideScreen(model: GuideViewModel, channel: CatalogItem, watchLive:
                 showPast, modifier) { finishSearch(); showPast = it }
         }
         val live: @Composable (Modifier) -> Unit = { modifier ->
-            WatchLiveButton(modifier) { finishSearch(); watchLive() }
+            WatchLiveButton(modifier.tvInitialFocus(entering && !state.busy && state.error == null && schedule.isEmpty())) {
+                finishSearch()
+                watchLive()
+            }
         }
         val tools: @Composable () -> Unit = {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                BrowseSearchField(query, { query = it }, stringResource(R.string.guide_search), Modifier.weight(1f))
+                BrowseSearchField(query, { entering = false; query = it }, stringResource(R.string.guide_search), Modifier.weight(1f))
                 if (wide) {
                     tabs(Modifier.weight(1.1f))
                     live(Modifier.widthIn(max = 180.dp))
@@ -139,7 +165,9 @@ fun ProgrammeGuideScreen(model: GuideViewModel, channel: CatalogItem, watchLive:
                 if (state.busy) item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                 state.error?.let { failure -> item(key = "error") {
                     Text(failure.localized(), color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = model::load) { Text(stringResource(R.string.retry)) }
+                    TextButton(onClick = model::load, modifier = Modifier.tvInitialFocus().tvFocus()) {
+                        Text(stringResource(R.string.retry))
+                    }
                 } }
                 if (conflicting) item(key = "schedule-conflict") {
                     Text(stringResource(R.string.guide_schedule_conflict), style = MaterialTheme.typography.bodySmall,
@@ -158,9 +186,15 @@ fun ProgrammeGuideScreen(model: GuideViewModel, channel: CatalogItem, watchLive:
                             HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
                         }
                     }
-                    items(programmes, key = { "${it.startsAtSeconds}:${it.endsAtSeconds}" }) { programme ->
+                    items(programmes, key = { it.guideKey() }) { programme ->
+                        val target = if (tv) Modifier.tvInitialFocus(programme == initialProgramme).onFocusChanged {
+                            if (it.isFocused) {
+                                entering = false
+                                lastProgramme = programme.guideKey()
+                            }
+                        }.tvFocus() else Modifier
                         ProgrammeCard(programme, time, expandedRows, now, programme == current,
-                            programme.canReplay(state.channel ?: channel, now)) {
+                            programme.canReplay(state.channel ?: channel, now), target, watchLive) {
                             finishSearch()
                             replay(programme)
                         }
@@ -171,9 +205,11 @@ fun ProgrammeGuideScreen(model: GuideViewModel, channel: CatalogItem, watchLive:
     }
 }
 
+private fun Programme.guideKey() = "$startsAtSeconds:$endsAtSeconds"
+
 @Composable
 private fun WatchLiveButton(modifier: Modifier, watchLive: () -> Unit) {
-    Button(onClick = watchLive, modifier = modifier.heightIn(min = 48.dp)) {
+    Button(onClick = watchLive, modifier = modifier.heightIn(min = 48.dp).tvFocus()) {
         Icon(painterResource(R.drawable.ic_play), null, Modifier.size(20.dp))
         Text(stringResource(R.string.guide_watch_live), Modifier.padding(start = 8.dp))
     }
@@ -181,7 +217,7 @@ private fun WatchLiveButton(modifier: Modifier, watchLive: () -> Unit) {
 
 @Composable
 private fun ProgrammeCard(programme: Programme, time: DateTimeFormatter, wide: Boolean,
-    now: Long, current: Boolean, canReplay: Boolean, replay: () -> Unit) {
+    now: Long, current: Boolean, canReplay: Boolean, modifier: Modifier, watchLive: () -> Unit, replay: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val times = time.format(Instant.ofEpochSecond(programme.startsAtSeconds)) + " – " +
         time.format(Instant.ofEpochSecond(programme.endsAtSeconds))
@@ -193,6 +229,10 @@ private fun ProgrammeCard(programme: Programme, time: DateTimeFormatter, wide: B
                 ((now - programme.startsAtSeconds).toFloat() / (programme.endsAtSeconds - programme.startsAtSeconds)).coerceIn(0f, 1f)
             }, modifier = Modifier.fillMaxWidth())
         }
+    }
+    if (LocalTv.current) {
+        TvProgrammeCard(programme, modifier, times, clock, current, canReplay, watchLive, replay)
+        return
     }
     val replayAction: @Composable () -> Unit = {
         if (canReplay) {
@@ -218,5 +258,75 @@ private fun ProgrammeCard(programme: Programme, time: DateTimeFormatter, wide: B
             }
             if (wide) replayAction()
         }
+    }
+}
+
+/** Every programme is a D-pad stop, even if the provider offers neither replay nor a description. */
+@Composable
+private fun TvProgrammeCard(programme: Programme, modifier: Modifier, times: String, clock: @Composable () -> Unit,
+    current: Boolean, canReplay: Boolean, watchLive: () -> Unit, replay: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val title = programme.title.ifBlank { stringResource(R.string.untitled) }
+    val hasInfo = programme.description.isNotBlank()
+    var details by remember { mutableStateOf(false) }
+    val playLabel = when {
+        canReplay -> stringResource(R.string.guide_replay)
+        current -> stringResource(R.string.guide_watch_live)
+        else -> null
+    }
+    val action = when {
+        canReplay -> modifier.clickable(onClick = replay)
+        current -> modifier.clickable(onClick = watchLive)
+        hasInfo -> modifier.clickable { details = true }
+        else -> modifier.focusable()
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(Modifier.weight(1f).then(action), shape = MaterialTheme.shapes.medium,
+            color = if (current) colors.surfaceContainerHigh else colors.surfaceContainer) {
+            Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.width(140.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { clock() }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (hasInfo) Text(programme.description, style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                if (playLabel != null) {
+                    Icon(painterResource(R.drawable.ic_play), null, tint = colors.primary)
+                    Text(playLabel, Modifier.widthIn(max = 150.dp), style = MaterialTheme.typography.labelLarge,
+                        color = colors.primary)
+                } else if (hasInfo) {
+                    Icon(painterResource(R.drawable.ic_info), stringResource(R.string.watch_history_details))
+                }
+            }
+        }
+        // Keep a separate route to the full synopsis when OK on the row starts a stream.
+        if (hasInfo && playLabel != null) {
+            ActionIcon(R.drawable.ic_info, stringResource(R.string.action_for_title,
+                stringResource(R.string.watch_history_details), title)) { details = true }
+        }
+    }
+    if (details) {
+        val scroll = rememberScrollState()
+        val scope = rememberCoroutineScope()
+        AlertDialog(onDismissRequest = { details = false }, title = {
+            Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }, text = {
+            Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(times, color = colors.primary)
+                Text(programme.description)
+            }
+        }, confirmButton = {
+            TextButton(onClick = { details = false }, modifier = Modifier.tvInitialFocus().tvFocus().onPreviewKeyEvent {
+                val direction = when (it.key) {
+                    Key.DirectionUp -> -1
+                    Key.DirectionDown -> 1
+                    else -> return@onPreviewKeyEvent false
+                }
+                if (it.type == KeyEventType.KeyDown) scope.launch { scroll.scrollBy(direction * scroll.viewportSize * 0.8f) }
+                true
+            }) { Text(stringResource(R.string.dismiss)) }
+        })
     }
 }
