@@ -20,9 +20,9 @@ cartella `webos/`. Windows e Samsung Tizen restano obiettivi successivi.
 
 ## Configurazione e verifiche
 
-Per il prototipo LG seguire [webos/README.md](webos/README.md). Creare il pacchetto
-con `.\webos\Package.ps1` da PowerShell 7 su Windows. Aggiungere `-NativeOnly`
-per il pacchetto senza hls.js in `webos/build/native/`. Usare il computer solo per
+Per il prototipo LG seguire [webos/README.md](webos/README.md). Creare l'unico IPK
+con `.\webos\Package.ps1` da PowerShell 7 su Windows. L'app carica la copia
+locale di hls.js solo per le dirette HLS. Usare il computer solo per
 gli strumenti di sviluppo e la distribuzione. Eseguire l'app e tutte le prove
 webOS sul televisore fisico. Rispettare il limite di connessioni e lasciare
 intatti gli stream in uso. Non inserire dati del provider nel pacchetto,

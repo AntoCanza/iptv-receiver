@@ -104,8 +104,9 @@ continued through full screen and back. The app renews redirected playlists
 after HTTP 509 and handles sequence jumps on simple HLS feeds. Prototype
 0.0.22 measures the live bitrate and adjusts the queue for each rendition.
 The LG kept playing during a 22-second pause in segment downloads.
-Version 0.0.23 loads hls.js on demand and adds an optional package using
-only the LG player.
+Version 0.0.23 introduced on-demand loading of hls.js. Version 0.0.24
+ships a single IPK and defers the HLS adapter and reader as well.
+The app reuses channel rows during guide updates and playback changes.
 Automatic retries stay on the selected channel. Check sustained playback,
 decoder startup, on-demand playback, cold restarts and the physical remote.
 

@@ -37,12 +37,21 @@ window.receiverLibrary = (function () {
 
     function create(items, db, key) {
         var failed = !db;
-        function matches(row, item) {
-            return row && row.kind === item.kind && row.id === item.id && row.category === item.category;
+        // Keep the persisted v1 array. Look up visible cards and episodes
+        // without walking the account's entire history on each key press.
+        var records = Object.create(null), recent = Object.create(null);
+        function itemKey(item) {
+            return item.kind + ':' + item.id + ':' + item.category;
         }
+        function index(row) {
+            if (!row) { return; }
+            var id = itemKey(row);
+            records[row.episode + ':' + id] = row;
+            if (row.played && (!recent[id] || row.played > recent[id].played)) { recent[id] = row; }
+        }
+        items.forEach(index);
         function record(item, episode) {
-            var id = episode ? episode.id : '';
-            return items.find(function (row) { return matches(row, item) && row.episode === id; });
+            return records[(episode ? episode.id : '') + ':' + itemKey(item)];
         }
         function save(item, episode, update) {
             if (failed || !db) { return false; }
@@ -52,19 +61,13 @@ window.receiverLibrary = (function () {
                 items.push(row);
             }
             update(row);
+            index(row);
             try {
                 var transaction = db.transaction('accounts', 'readwrite');
                 transaction.onabort = function () { failed = true; };
                 transaction.objectStore('accounts').put({ version: 1, items: items }, key);
                 return true;
             } catch (ignored) { failed = true; return false; }
-        }
-        function latest(item) {
-            var recent;
-            items.forEach(function (row) {
-                if (matches(row, item) && row.played && (!recent || row.played > recent.played)) { recent = row; }
-            });
-            return recent;
         }
         function entries(favourites) {
             var now = Date.now(), seen = Object.create(null);
@@ -82,7 +85,8 @@ window.receiverLibrary = (function () {
         }
         return {
             close: function () { if (db) { db.close(); db = null; } },
-            entries: entries, latest: latest, record: record,
+            entries: entries, record: record,
+            latest: function (item) { return recent[itemKey(item)]; },
             starred: function (item) { var row = record(item); return !!(row && row.saved); },
             star: function (item) {
                 return save(item, null, function (row) { row.saved = row.saved ? 0 : Date.now(); });

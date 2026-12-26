@@ -193,8 +193,8 @@ footer { bottom: 24px; display: none; font-size: 25px; color: #bccae0; }
 .live-groups .group-icon { width: 34px; height: 34px; }
 .live-groups .trailing { width: 28px; height: 28px; }
 .live-groups .row:not(.current) .trailing { opacity: .5; }
-.channel-star, .on-air { width: 32px; height: 32px; }
-.channel-star + .on-air { margin-left: 6px; }
+.channel-star, .list .row.playing:before { width: 32px; height: 32px; }
+.list .row.playing:before { content: ''; order: 1; flex-shrink: 0; margin-left: 6px; background: url(ic_play.svg) center/contain no-repeat; }
 .channel-icon { width: 115px; height: 74px; border-radius: 14px; }
 .grouped-live .channel-icon { width: 82px; height: 58px; }
 .channel-icon .cover { object-fit: contain; }

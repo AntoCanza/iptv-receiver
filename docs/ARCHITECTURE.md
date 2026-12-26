@@ -3,10 +3,12 @@
 ## Product decisions
 
 Android is the released application. A separate webOS 4.x prototype in `webos/`
-uses one HTML video element, Web Crypto and IndexedDB. The standard build loads
-the bundled HLS engine on demand, with a native fallback. The `-NativeOnly` build
-omits the engine and uses LG playback for every format. For a redirected live media playlist, the
-engine can renew its location on the next scheduled retry after HTTP 509.
+uses one HTML video element, Web Crypto and IndexedDB. A single IPK handles
+movies, episodes and direct TS with the LG player. On the first live HLS
+request with MediaSource, `stream.js` loads a local script containing hls.js,
+the playlist adapter and the progressive reader. LG handles HLS if the
+engine is unavailable or incompatible. For a redirected live media playlist,
+the engine can renew its location on the next scheduled retry after HTTP 509.
 For disjoint sequence ranges on simple live playlists without a shared clock,
 `webos/src/hls.js` can start a new timestamp mapping at the end of the buffered
 range. This uses the pinned hls.js fragment model at `LEVEL_UPDATED`.
@@ -33,7 +35,9 @@ that the media clock advances before recording a successful start.
 
 The packaging script converts Android TV vector illustrations and icons to SVG
 and reuses the Android translations and launcher artwork. It merges the selected
-strings and application modules into one local script. The prototype ports
+strings and startup modules into `receiver.js`. The app indexes account records
+in memory when it opens the library and updates the index on each write.
+IndexedDB retains the original version 1 array. The prototype ports
 selected Xtream and parental filtering rules to JavaScript. The compiled TV
 clients and the Windows client below remain design proposals.
 

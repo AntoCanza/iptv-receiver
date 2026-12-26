@@ -23,6 +23,7 @@ window.receiverLive = (function (ui, player, provider) {
         var opened = null, loading = false, problem = '';
         var positions = Object.create(null);
         var guide = options.guide, schedule = null, guideError = false, guideTimer, ticket = 0, alive = true;
+        var visible, playing, side, heroTitle, previewTitle, previewAction, star, starLabel;
 
         function channel() { return channels.rows[channels.index]; }
         function valid(id) { return alive && id === ticket && !document.hidden && host.active('live'); }
@@ -45,10 +46,13 @@ window.receiverLive = (function (ui, player, provider) {
             var date = new Date(value);
             return ('0' + date.getHours()).slice(-2) + ':' + ('0' + date.getMinutes()).slice(-2);
         }
-        function showSelection() {
-            if (!guide || active === groups) { render(); return; }
-            cancel();
-            render();
+        function showSelection(samePage) {
+            var loadGuide = guide && active === channels;
+            if (loadGuide) { cancel(); }
+            if (!samePage) { render(); }
+            else if (loadGuide) { refresh(); }
+            else { updateSelection(); }
+            if (!loadGuide) { return; }
             var id = ticket, item = channel();
             if (!item) { return; }
             guideTimer = setTimeout(function () {
@@ -109,13 +113,15 @@ window.receiverLive = (function (ui, player, provider) {
         }
 
         function pick(index) {
+            var fromGroups = active === groups;
             active = channels;
             var changed = channels.index !== index;
             channels.index = index;
-            if (changed && guide) { showSelection(); return; }
+            if (guide && (changed || fromGroups)) { showSelection(!fromGroups); return; }
             try {
                 player.choose(session, access, channel(), refresh);
-                if (!player.full()) { render(); }
+                if (fromGroups) { render(); }
+                else { refresh(); }
             } catch (error) {
                 if (error.reason === 'err_expired_account') { host.expired(); return; }
                 ui.hint(t(error.reason || 'err_invalid_stream'));
@@ -132,7 +138,13 @@ window.receiverLive = (function (ui, player, provider) {
                 channels.index = Math.max(0, Math.min(index, channels.rows.length - 1));
                 if (!channels.source.length) { active = groups; }
                 showSelection();
-            } else { render('star'); }
+            } else {
+                var button = visible[item.id];
+                var badge = button.querySelector('.channel-star');
+                if (badge) { button.removeChild(badge); }
+                else { ui.icon(button, 'star', 'channel-star'); }
+                updateSelection();
+            }
         }
 
         function search() {
@@ -152,11 +164,11 @@ window.receiverLive = (function (ui, player, provider) {
         }
 
         function previous() {
-            if (player.full()) { player.shrink(); render(); return; }
+            if (player.full()) { player.shrink(); refresh(); return; }
             if (loading) { toGroups(); return; }
             if (active.query) { filter(active, '', active.rows[active.index]); showSelection(); return; }
             if (groups && active === channels) { toGroups(); return; }
-            if (player.failed()) { player.stop(); render(); return; }
+            if (player.failed()) { player.stop(); refresh(); return; }
             dispose();
             options.back();
         }
@@ -166,7 +178,7 @@ window.receiverLive = (function (ui, player, provider) {
         }
 
         function keys(code, focused) {
-            if (code === 413) { player.stop(); render(); return true; }
+            if (code === 413) { player.stop(); refresh(); return true; }
             if (player.full()) {
                 if (code === 13 && player.failed()) { pick(channels.index); }
                 return true;
@@ -193,9 +205,7 @@ window.receiverLive = (function (ui, player, provider) {
                 var pending = loading;
                 if (pending) { cancel(); }
                 active.index = next;
-                if (pending || (guide && active === channels) || !ui.focusIfPresent(focusName())) {
-                    showSelection();
-                } else { updateSelection(); }
+                showSelection(!pending && ui.focusIfPresent(focusName()));
             }
             return true;
         }
@@ -219,15 +229,13 @@ window.receiverLive = (function (ui, player, provider) {
                 if (message === 'no_favourites') { add(box, 'p', 'helper', t('favourite_help')); }
                 return;
             }
-            var current = player.current();
             var start = Math.floor(list.index / pageSize) * pageSize;
             list.rows.slice(start, start + pageSize).forEach(function (item, j) {
                 var index = start + j;
-                var playing = !folders && current && current.id === item.id;
                 var selected = folders && opened === item;
                 var node = ui.button(section, list.name + '-' + index, '', function () {
                     if (folders) { openGroup(index); } else { pick(index); }
-                }, 'row' + (playing ? ' playing' : selected ? ' current' : ''));
+                }, selected ? 'row current' : 'row');
                 if (folders) {
                     ui.icon(node, item.favourites ? 'star' : item.all ? 'live_tv' : 'folder', 'group-icon');
                 } else { ui.picture(node, item.poster, 'live', 'channel-icon'); }
@@ -235,7 +243,7 @@ window.receiverLive = (function (ui, player, provider) {
                 if (folders) { ui.icon(node, 'chevron_right', 'trailing'); }
                 else {
                     if (session.library.starred(item)) { ui.icon(node, 'star', 'channel-star'); }
-                    if (playing) { ui.icon(node, 'play', 'on-air'); }
+                    visible[item.id] = node;
                 }
             });
             if (!groups) { list.count = add(section, 'div', 'count'); }
@@ -255,16 +263,18 @@ window.receiverLive = (function (ui, player, provider) {
             });
         }
 
-        function drawSide() {
-            var current = player.current();
+        function drawSide(current) {
+            side.textContent = '';
+            heroTitle = previewTitle = previewAction = null;
             if (groups && !opened && !current) {
-                var hero = add(ui.surface, 'section', 'live-hero');
-                var image = add(hero, 'img', 'scene');
+                side.className = 'live-hero';
+                var image = add(side, 'img', 'scene');
                 image.src = 'home_live.svg';
                 image.alt = '';
-                add(hero, 'div', 'shade');
-                var caption = add(hero, 'div', 'hero-caption');
-                add(caption, 'h1', 'line2').dir = 'auto';
+                add(side, 'div', 'shade');
+                var caption = add(side, 'div', 'hero-caption');
+                heroTitle = add(caption, 'h1', 'line2');
+                heroTitle.dir = 'auto';
                 if (groups.rows.length) {
                     var help = add(caption, 'div', 'open-group');
                     add(help, 'span', 'keycap', 'OK');
@@ -272,15 +282,16 @@ window.receiverLive = (function (ui, player, provider) {
                 }
                 return;
             }
-            var preview = add(ui.surface, 'section', 'preview');
+            side.className = 'preview';
             var showGuide = guide && active === channels && channel();
             if (current || !showGuide) {
-                var placeholder = add(preview, 'div', 'placeholder');
+                var placeholder = add(side, 'div', 'placeholder');
                 if (!current) { ui.icon(placeholder, 'receiver', 'mark'); }
-                add(preview, 'h2', 'line2').dir = 'auto';
-                add(preview, 'p', 'preview-action');
+                previewTitle = add(side, 'h2', 'line2');
+                previewTitle.dir = 'auto';
+                previewAction = add(side, 'p', 'preview-action');
             }
-            if (showGuide) { drawGuide(preview, current); }
+            if (showGuide) { drawGuide(side, current); }
         }
 
         // Moving within a page keeps the existing buttons, channel images and video.
@@ -288,35 +299,34 @@ window.receiverLive = (function (ui, player, provider) {
             var item = channel(), current = player.current();
             function count(list) {
                 if (list && list.count) {
-                    list.count.textContent = list.rows.length ? (list.index + 1) + ' / ' + list.rows.length : '';
+                    ui.text(list.count, list.rows.length ? (list.index + 1) + ' / ' + list.rows.length : '');
                 }
             }
             count(groups);
             count(channels);
-            var hero = ui.surface.querySelector('.hero-caption h1');
-            if (hero) {
+            if (heroTitle) {
                 var group = groups.rows[groups.index];
-                hero.textContent = group ? group.title || t('unnamed_category') : t('no_search_results');
+                ui.text(heroTitle, group ? group.title || t('unnamed_category') : t('no_search_results'));
             }
-            var name = ui.surface.querySelector('.preview > h2');
-            if (name) {
+            if (previewTitle) {
                 var target = current || item;
-                name.textContent = target ? target.title || t('untitled') : t('live_tv');
+                ui.text(previewTitle, target ? target.title || t('untitled') : t('live_tv'));
                 var hint = player.failed() ? 'retry_play' : current && item && item.id === current.id ? 'full' : 'preview';
-                ui.surface.querySelector('.preview-action').textContent = active === channels && item ? t(hint) : '';
+                ui.text(previewAction, active === channels && item ? t(hint) : '');
             }
-            var star = ui.tools.querySelector('[name=star]');
             if (star && item) {
                 var saved = session.library.starred(item);
                 star.classList.toggle('selected', saved);
-                star.querySelector('span').textContent = t(saved ? 'unstar' : 'star');
+                ui.text(starLabel, t(saved ? 'unstar' : 'star'));
             }
             ui.hint(active === groups ? t('browse') : (groups ? '←   ' + t('groups') + '      ·      ' : '') +
                 (current && !player.failed() ? t('live_hint') : t('browse')));
         }
 
-        function render(focus) {
+        function render() {
             host.view('live', previous, keys, options.title || t(guide ? 'tv_guide' : 'live_tv'));
+            visible = Object.create(null);
+            playing = star = starLabel = null;
             ui.tool('find', 'search', t(active === groups ? 'find_groups' : 'find_channels'), search);
             if (channel() && active === channels) {
                 ui.tool('guide', 'calendar', t(guide ? 'live_tv' : 'tv_guide'), function () {
@@ -324,17 +334,28 @@ window.receiverLive = (function (ui, player, provider) {
                     if (!guide) { cancel(); }
                     showSelection();
                 });
-                ui.tool('star', 'star', t('star'), toggleStar);
+                star = ui.tool('star', 'star', t('star'), toggleStar);
+                starLabel = star.querySelector('span');
             }
             if (groups) { drawColumn(groups); }
             if (!groups || opened) { drawColumn(channels); }
-            drawSide();
-            updateSelection();
-            if (!focus || !ui.focusIfPresent(focus)) { ui.select(focusName()); }
+            side = add(ui.surface, 'section');
+            refresh();
+            ui.select(focusName());
         }
 
+        // A tune or a guide response only changes the side panel and
+        // playing indicator. Keep the channel logos and focus in place.
         function refresh() {
-            if (valid(ticket) && !player.full()) { render(ui.selected()); }
+            if (!valid(ticket) || player.full()) { return; }
+            var current = player.current(), next = current && visible[current.id];
+            if (next !== playing) {
+                if (playing) { playing.classList.remove('playing'); }
+                if (next) { next.classList.add('playing'); }
+                playing = next;
+            }
+            drawSide(current);
+            updateSelection();
         }
 
         document.body.classList.toggle('grouped-live', !!groups);

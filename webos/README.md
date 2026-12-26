@@ -1,6 +1,6 @@
 # IPTV Receiver for LG webOS
 
-The **0.0.23 Developer Mode build** for LG webOS 4.x opens on a three-card home screen with **Live TV**, **Movies** and **Series**. It follows the Android TV layout and uses its illustrations, icons, colours and focus outline. The shortcut row contains TV Guide, Watch History and Favourites. Home favourites include all three types of content. Live TV has its own channel-only view of the same favourites.
+The **0.0.24 Developer Mode build** for LG webOS 4.x opens on a three-card home screen with **Live TV**, **Movies** and **Series**. It follows the Android TV layout and uses its illustrations, icons, colours and focus outline. The shortcut row contains TV Guide, Watch History and Favourites. Home favourites include all three types of content. Live TV has its own channel-only view of the same favourites.
 
 The TV connects directly to an HTTP Xtream provider. It handles sign-in, browsing and a single native video player. No companion service runs on the packaging computer.
 
@@ -8,7 +8,9 @@ The TV connects directly to an HTTP Xtream provider. It handles sign-in, browsin
 
 The physical test device was an LG 49UK6400PLF with SDK 4.4.0 and firmware 05.50.70. The installed builds through 0.0.22 used an authorized subscription. Navigation events were sent through LG’s development connection.
 
-For **0.0.23**, both packages were checked in the TV's background Node runtime with synthetic data and simulated browser, storage and player APIs. These checks cover navigation, catalogue filtering, favourites, history, playback decisions and retries. The new builds still need an on-screen check of rendering, audio and video in the webOS browser.
+For **0.0.23**, both packages were checked in the TV's background Node runtime with synthetic data and simulated browser, storage and player APIs. The same setup covered the single **0.0.24** IPK with and without MediaSource. Checks included navigation, catalogue filtering, favourites, history, playback decisions and retries.
+
+With the same synthetic catalogue, moving down and up in the guide and receiving one response created 9 elements in 0.0.24, down from 138 in the previous standard build. Twenty movie progress events created no new elements after the controls opened, down from 100. These counts measure work requested from a simulated DOM. Rendering time, audio and video still need an on-screen check in the webOS browser.
 
 | Check | Result |
 | --- | --- |
@@ -43,7 +45,7 @@ Use the arrows to highlight a field and OK to edit it. Select **Connect** after 
 
 ## Live playback
 
-The standard package loads its local copy of hls.js on the first live HLS request on a TV with MediaSource. Sign-in, browsing, movies, episodes and direct TS playback use the TV's own APIs. The optional native package hands HLS to LG as well. In that package LG controls segment loading, quality selection and buffering. The hls.js queue, playlist recovery and progressive loader described below apply to the standard package.
+The app loads hls.js and its TV adapter together on the first live HLS request on a TV with MediaSource. Later channel changes reuse the script. Sign-in, browsing, movies, episodes and direct TS playback use the TV's own APIs. If MediaSource is unavailable or the HLS engine is incompatible, the same IPK hands the stream to LG. In that case webOS controls segment loading, quality selection and buffering.
 
 The app starts as soon as the player is ready. It prefers HLS when advertised by the provider. The bundled HLS engine sets **Go live** to three target segments behind the available edge, with a five-second minimum and respect for a longer hold-back specified by the playlist. At tune-in it can choose up to one earlier segment when the playlist is long enough. The extra margin is capped at a 45-second target and keeps a segment clear of expiry. This gives the queue more room to grow after playback starts. It adds some live delay without requiring a full queue at startup. It adapts quality within multivariant playlists and retries missing segments while retaining available video.
 
@@ -63,11 +65,9 @@ The app waits for the playback clock to advance before reporting success. If the
 
 ## Build and install
 
-Use PowerShell 7 on Windows, Node.js 24 and [LG webOS CLI](https://webostv.developer.lge.com/develop/tools/cli-installation) 3.2.6. Packaging converts Android vector drawables to SVG, generates launcher icons and merges the selected Android translations with `strings.json`. The app modules and strings ship together in `receiver.js`.
+Use PowerShell 7 on Windows, Node.js 24 and [LG webOS CLI](https://webostv.developer.lge.com/develop/tools/cli-installation) 3.2.6. Packaging converts Android vector drawables to SVG, generates launcher icons and merges the selected Android translations with `strings.json`. The build produces one IPK in `webos/build/`. It contains the startup modules and strings in `receiver.js` and the live HLS code in `hls.min.js`.
 
-The first standard build downloads [hls.js 1.7.5](https://github.com/video-dev/hls.js/releases/tag/v1.7.5) from npm and checks its pinned SHA-512 digest. Later builds recheck the cached archive under `webos/build`. The full UMD bundle retains alternate audio and HEVC and AC-3 support in transport streams. Its copyright and Apache 2.0 notices ship with the app. The TV never downloads executable code.
-
-For a package with **no third-party runtime libraries**, run `.\webos\Package.ps1 -NativeOnly`. This skips the download and omits the HLS library, adapter and progressive loader. The IPK goes to `webos/build/native/`. Both variants have the same application ID and version. Choose one to install.
+The first build downloads [hls.js 1.7.5](https://github.com/video-dev/hls.js/releases/tag/v1.7.5) from npm and checks its pinned SHA-512 digest. Later builds recheck the cached archive under `webos/build`. The full UMD bundle retains alternate audio and HEVC and AC-3 support in transport streams. Its copyright and Apache 2.0 notices ship with the app. The TV never downloads executable code.
 
 1. Install the CLI outside the repository. Put its executables on PATH and select the TV profile with `ares-config --profile tv`.
 2. Follow [LG’s Developer Mode instructions](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app) to pair the physical TV. Substitute the name of its existing profile for `my-tv` below.
@@ -75,7 +75,7 @@ For a package with **no third-party runtime libraries**, run `.\webos\Package.ps
 
 ```powershell
 .\webos\Package.ps1
-ares-install --device my-tv .\webos\build\io.github.antocanza.iptvreceiver_0.0.23_all.ipk
+ares-install --device my-tv .\webos\build\io.github.antocanza.iptvreceiver_0.0.24_all.ipk
 ares-launch --device my-tv io.github.antocanza.iptvreceiver
 ```
 

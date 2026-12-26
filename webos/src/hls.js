@@ -1,23 +1,7 @@
-/* Optional HLS playback for direct playlists and adaptive streams. Only the
- * first HLS tune loads the pinned local library. A missing or incompatible
- * library leaves playback to the TV. */
+/* Bundled with hls.js and the progressive reader for live playlists. */
 window.receiverHls = (function () {
     'use strict';
-    var library;
     var forwardSeconds = 120;
-
-    function load() {
-        if (!library) {
-            library = new Promise(function (resolve) {
-                var script = document.createElement('script');
-                script.src = 'hls.min.js';
-                script.onload = function () { resolve(window.Hls); };
-                script.onerror = function () { resolve(null); };
-                document.head.appendChild(script);
-            });
-        }
-        return library;
-    }
 
     // Some redirects replace the entire sequence without an HLS discontinuity.
     // The pinned hls.js build has merged the playlist at LEVEL_UPDATED but has
@@ -250,5 +234,5 @@ window.receiverHls = (function () {
         hls.attachMedia(video);
     }
 
-    return { load: load, attach: attach };
+    return attach;
 }());

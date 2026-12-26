@@ -80,6 +80,12 @@ window.receiverUI = (function () {
         var node = button(tools, id, '', action, 'action utility');
         icon(node, glyph);
         element(node, 'span', 'truncate', label);
+        return node;
+    }
+
+    function text(node, value) {
+        var next = String(value);
+        if (node.textContent !== next) { node.textContent = next; }
     }
 
     function element(parent, tag, className, value) {
@@ -166,15 +172,17 @@ window.receiverUI = (function () {
     // Keep the selected season, sort order or genre visible in an eight-row window.
     function menu(host, options) {
         var cursor = options.index;
+        function firstRow() { return Math.max(0, Math.min(cursor - 3, options.items.length - 8)); }
         function draw() {
+            var top = firstRow();
             host.view(options.name + 's', options.back, function (code) {
                 if (code !== 38 && code !== 40) { return false; }
                 cursor = Math.max(0, Math.min(cursor + step(code, 1), options.items.length - 1));
-                draw();
+                if (firstRow() === top) { select(options.name + '-' + cursor); }
+                else { draw(); }
                 return true;
             }, options.title);
             var panel = element(surface, 'div', 'choice-menu');
-            var top = Math.max(0, Math.min(cursor - 3, options.items.length - 8));
             options.items.slice(top, top + 8).forEach(function (item, offset) {
                 var i = top + offset;
                 var node = button(panel, options.name + '-' + i, '', function () {
@@ -258,13 +266,13 @@ window.receiverUI = (function () {
     }, true);
     window.addEventListener('blur', release);
     return {
-        byId: byId, element: element, button: button, select: select, focusIfPresent: focusIfPresent,
+        byId: byId, element: element, text: text, button: button, select: select, focusIfPresent: focusIfPresent,
         icon: icon, picture: picture, tool: tool, format: format, menu: menu, step: step,
         clear: clear, story: story, editor: editor, finishEdit: finishEdit,
         onKey: function (fn) { keyHandler = fn; },
         selected: function () { return selected ? selected.name : ''; },
         surface: surface, tools: tools, t: t, languages: tags, setLanguage: setLanguage,
         language: function () { return language; },
-        hint: function (s) { byId('hint').textContent = s; }
+        hint: function (s) { text(byId('hint'), s); }
     };
 }());

@@ -3,7 +3,22 @@
 window.receiverStream = (function () {
     'use strict';
     var retrySeconds = [1, 2, 4, 8, 8];
+    var hlsBundle;
     function now() { return performance.now(); }
+
+    // Share one local script load across channel changes, even during startup.
+    function loadHls() {
+        if (!hlsBundle) {
+            hlsBundle = new Promise(function (resolve) {
+                var script = document.createElement('script');
+                script.src = 'hls.min.js';
+                script.onload = function () { resolve(window.Hls && window.receiverHls); };
+                script.onerror = function () { resolve(null); };
+                document.head.appendChild(script);
+            }).catch(function () { return null; });
+        }
+        return hlsBundle;
+    }
 
     // Only the range containing the playhead is useful during an outage.
     // A seekable segment can be on the server without being on this TV.
@@ -20,7 +35,7 @@ window.receiverStream = (function () {
     function create(video, source, report) {
         var attempt, monitor, retry;
         var budget = { bytes: 56 * 1024 * 1024 };
-        var closed = false, nativeOnly = false, resetAtStartup = false, format = '';
+        var closed = false, fallback = false, resetAtStartup = false, format = '';
         var phase = '', started = false;
         var lastPosition, lastMove, stable, pending = false, decodedAt = 0;
         var bufferedSince = 0, lastFrames = null;
@@ -141,7 +156,7 @@ window.receiverStream = (function () {
             var wait = retrySeconds[retries++] * 1000;
             stable = 0;
             pending = true;
-            if (kind === 'native') { nativeOnly = true; }
+            if (kind === 'native') { fallback = true; }
             // Keep showing decoded frames while the network loader is stopped.
             if (!attempt.moved || video.ended || video.error || now() - lastMove > 800) {
                 change('reconnecting');
@@ -226,26 +241,26 @@ window.receiverStream = (function () {
                 else { fail(); }
             };
             change(started || retries ? 'reconnecting' : 'loading');
-            function tune(Hls) {
+            function tune(attachHls) {
                 if (ticket.closed || pending) { return; }
                 try {
-                    if (Hls && Hls.isSupported()) {
-                        window.receiverHls.attach(video, address, ticket, budget);
+                    if (attachHls && window.Hls.isSupported()) {
+                        attachHls(video, address, ticket, budget);
                     } else {
                         format = playlist ? 'HLS · LG' : 'TS';
                         video.src = address;
                         beginPlay(ticket);
                     }
                 } catch (error) {
-                    if (Hls) { recover('native'); } else { fail(); }
+                    if (attachHls) { recover('native'); } else { fail(); }
                 }
             }
-            if (playlist && !nativeOnly && window.receiverHls && window.MediaSource) {
+            if (playlist && !fallback && window.MediaSource) {
                 format = 'HLS';
-                window.receiverHls.load().then(function (Hls) {
+                loadHls().then(function (attachHls) {
                     if (ticket.closed) { return; }
-                    if (allowed()) { tune(Hls); } else { fail(); }
-                }, function () { tune(null); });
+                    if (allowed()) { tune(attachHls); } else { fail(); }
+                });
             } else { tune(null); }
         }
 

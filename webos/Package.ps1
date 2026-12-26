@@ -1,16 +1,10 @@
 # Package assets only. Runtime checks run on the physical TV.
 [CmdletBinding()]
-param(
-    [string]$OutputPath,
-    [switch]$NativeOnly
-)
+param([string]$OutputPath = (Join-Path $PSScriptRoot 'build'))
 $ErrorActionPreference = 'Stop'
 $repository = Split-Path $PSScriptRoot
 $source = Join-Path $PSScriptRoot 'src'
 $bundle = Join-Path $PSScriptRoot ('build\stage-' + [guid]::NewGuid().ToString('N'))
-if (!$OutputPath) {
-    $OutputPath = Join-Path $PSScriptRoot ($NativeOnly ? 'build\native' : 'build')
-}
 $destination = [IO.Path]::GetFullPath($OutputPath)
 $utf8 = [Text.UTF8Encoding]::new($false)
 . (Join-Path $PSScriptRoot 'Drawables.ps1')
@@ -30,10 +24,16 @@ function Copy-HlsBundle {
     }
     & tar.exe -xzf $archive -C $bundle --strip-components 2 package/dist/hls.min.js
     if ($LASTEXITCODE -ne 0) { throw 'Cannot extract hls.js.' }
+    # Keep both the engine and its TV adapter out of the startup script.
+    $script = Join-Path $bundle 'hls.min.js'
+    foreach ($name in 'fragment', 'hls') {
+        $code = [IO.File]::ReadAllText((Join-Path $source "$name.js"))
+        [IO.File]::AppendAllText($script, "`n;`n" + $code, $utf8)
+    }
     $notice = (& tar.exe -xOf $archive package/LICENSE) -join "`n"
     if ($LASTEXITCODE -ne 0 -or !$notice) { throw 'Cannot extract hls.js notices.' }
     $apache = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Apache-2.0.txt'))
-    $license = "hls.js $version (UMD, processed by the LG packager)`nhttps://github.com/video-dev/hls.js`n`n$notice`n`n$apache"
+    $license = "hls.js $version (UMD, bundled with the TV adapter and processed by the LG packager)`nhttps://github.com/video-dev/hls.js`n`n$notice`n`n$apache"
     [IO.File]::WriteAllText((Join-Path $bundle 'HLS-LICENSE.txt'), $license, $utf8)
 }
 
@@ -121,15 +121,9 @@ try {
         Copy-Item -LiteralPath (Join-Path $source $file) -Destination $bundle
     }
     Export-ReceiverArtwork
+    Copy-HlsBundle
 
-    # Load the modules in dependency order. The optional library stays separate
-    # so a TV need not parse it to sign in, browse, play a film or tune TS.
-    $scripts = @('vault', 'provider', 'ui')
-    if (!$NativeOnly) {
-        Copy-HlsBundle
-        $scripts += 'fragment', 'hls'
-    }
-    $scripts += 'stream', 'player', 'library', 'live', 'details', 'catalog', 'receiver'
+    $scripts = 'vault', 'provider', 'ui', 'stream', 'player', 'library', 'live', 'details', 'catalog', 'receiver'
     $parts = @('window.receiverStrings = ' + (Get-ReceiverStrings) + ';')
     foreach ($name in $scripts) {
         $parts += [IO.File]::ReadAllText((Join-Path $source "$name.js"))

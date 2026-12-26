@@ -90,11 +90,13 @@ window.receiverPlayer = (function (ui, provider) {
                 try { video.currentTime = title.resume; } catch (ignored) {}
             }
         };
-        video.onpause = function () { if (title.started) { remember(false); showControls(); } };
+        video.onpause = function () {
+            if (current === generation && title.started) { remember(false); showControls(); }
+        };
         video.ontimeupdate = function () {
             if (!title.started || current !== generation) { return; }
             if (Math.abs(video.currentTime - title.last) > 10) { remember(false); }
-            if (!transport.hidden) { describe(); }
+            if (!transport.hidden) { updateTime(); }
         };
         video.onwaiting = loading;
         video.onplaying = function () {
@@ -161,7 +163,7 @@ window.receiverPlayer = (function (ui, provider) {
         var values = [stats.format + (stats.height ? ' · ' + stats.height + 'p' : '') +
             (stats.auto ? ' · Auto' : ''), seconds(stats.ahead), seconds(stats.delay),
             stats.gaps, stats.reconnects, stats.dropped === null ? '—' : stats.dropped];
-        fields.forEach(function (field, i) { field.textContent = values[i]; });
+        fields.forEach(function (field, i) { ui.text(field, values[i]); });
         jumpButton.hidden = !stats.canJump;
     }
 
@@ -195,17 +197,15 @@ window.receiverPlayer = (function (ui, provider) {
         title.session.library.update(title.detail.item, title.ep, video.currentTime, video.duration, ended);
     }
 
-    function describe() {
+    function updateTime() {
         var rec = currentTitle;
-        if (!rec) { return; }
-        transport.textContent = '';
-        ui.element(transport, 'div', 'transport-name truncate', rec.ep ? rec.ep.title : rec.detail.title).dir = 'auto';
-        var line = ui.element(transport, 'div', 'timeline');
-        var percent = isFinite(video.duration) && video.duration > 0 ? video.currentTime / video.duration : 0;
-        ui.element(line, 'progress', 'seekbar').value = Math.max(0, Math.min(percent, 1));
-        ui.element(line, 'span', '', clock(video.currentTime) + '  /  ' + clock(video.duration));
-        ui.element(transport, 'div', 'transport-keys', '←  ' + ui.t('player_pip_back') + '      OK  ' +
-            ui.t(video.paused ? 'play' : 'player_pause') + '      ' + ui.t('player_pip_forward') + '  →');
+        var second = Math.floor(video.currentTime), duration = isFinite(video.duration) ? video.duration : Infinity;
+        if (rec.second === second && rec.duration === duration) { return; }
+        rec.second = second;
+        rec.duration = duration;
+        var percent = isFinite(duration) && duration > 0 ? video.currentTime / duration : 0;
+        rec.bar.value = Math.max(0, Math.min(percent, 1));
+        rec.time.textContent = clock(second) + '  /  ' + clock(duration);
     }
     function clock(seconds) {
         if (!isFinite(seconds)) { return '–:––'; }
@@ -216,7 +216,18 @@ window.receiverPlayer = (function (ui, provider) {
     }
     function showControls() {
         clearTimeout(hideTimer);
-        describe();
+        var rec = currentTitle;
+        if (!rec.bar) {
+            var title = rec.ep ? rec.ep.title : rec.detail.title;
+            ui.element(transport, 'div', 'transport-name truncate', title).dir = 'auto';
+            var line = ui.element(transport, 'div', 'timeline');
+            rec.bar = ui.element(line, 'progress', 'seekbar');
+            rec.time = ui.element(line, 'span');
+            rec.keys = ui.element(transport, 'div', 'transport-keys');
+        }
+        updateTime();
+        ui.text(rec.keys, '←  ' + ui.t('player_pip_back') + '      OK  ' +
+            ui.t(video.paused ? 'play' : 'player_pause') + '      ' + ui.t('player_pip_forward') + '  →');
         transport.hidden = false;
         if (!video.paused) { hideTimer = setTimeout(function () { transport.hidden = true; }, 3500); }
     }
