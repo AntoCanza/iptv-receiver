@@ -16,7 +16,7 @@ those additional clients or their playback integrations have been implemented.
 - Android 8.0 (API 26) minimum; compile SDK 37.2, target API 36 and Build Tools 36.0.0.
 - Device language by default, English fallback and ten selectable interface languages; see [localization](LOCALIZATION.md).
 
-The current application is 0.2.0 (versionCode 21). The build pins AGP 9.4.1, Gradle 9.8.2, Kotlin/Compose compiler plugin 2.4.21 and Media3 1.11.1. CI uses JDK 21 and the application targets Java 17 bytecode. The version catalog, Wrapper properties and app Gradle file are authoritative; see the [build settings](../README.md#run-locally). AGP provides built-in Kotlin for Android; do not also apply `org.jetbrains.kotlin.android`.
+The current application is 0.2.0 (versionCode 21). The [version catalog](../gradle/libs.versions.toml) pins the Android Gradle plugin, Kotlin, the Compose compiler plugin and Media3. The [Gradle Wrapper](../gradle/wrapper/gradle-wrapper.properties) pins Gradle and its distribution checksum. CI uses JDK 21 and the application targets Java 17 bytecode. See the [build settings](../README.md#run-locally). AGP provides built-in Kotlin for Android, so do not also apply `org.jetbrains.kotlin.android`.
 
 Lint treats correctness warnings as errors. Dependency-version and target-SDK migration notices remain informational. Dependencies are handled through Dependabot review; the deliberately pinned API 36 target must be reviewed against current platform/store requirements before release. This avoids an unrelated upstream release unexpectedly breaking a development build.
 

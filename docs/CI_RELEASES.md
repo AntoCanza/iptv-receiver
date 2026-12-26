@@ -8,7 +8,7 @@ The APK supports Android 8.0 or later. It contains the application's development
 
 ## Install and identify a build
 
-Download `iptv-receiver.apk` and open it on an Android phone or tablet. Android may ask you to allow installation from the browser/file manager. An update signed with the same certificate preserves local app data; uninstalling first removes local records. See the [user guide](USER_GUIDE.md#install-or-update).
+Download `iptv-receiver.apk` and open it on your Android device. Starting with 0.2.0, phones, tablets, [Android TV and Google TV](USER_GUIDE.md#android-tv-and-google-tv) use the same APK. Android may ask you to allow installation from the browser or file manager. An update signed with the same certificate preserves local app data. Uninstalling first removes local records. See the [user guide](USER_GUIDE.md#install-or-update).
 
 The release notes identify the app version, versionCode and exact source commit. Because `latest` moves, use that commit to identify a build; the fixed download URL always serves the currently published APK. Download `iptv-receiver.apk.sha256` alongside it and compare the file's digest before installation:
 

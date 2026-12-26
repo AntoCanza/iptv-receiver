@@ -4,7 +4,7 @@ Prefer an officially maintained LTS line where the upstream project provides one
 
 - Build and CI run on Java 21 LTS; Android bytecode targets Java 17. Both choices remain deliberate compatibility constraints.
 - AndroidX publishes stable, RC, beta and alpha channels rather than a general LTS channel. Select stable releases and upgrade related artifacts together. See [AndroidX release channels](https://developer.android.com/jetpack/androidx/versions).
-- Kotlin 2.4 has an official 18-month JVM standard-library security support window ending December 3, 2027. This is a specific security commitment, not an LTS guarantee for every Kotlin tool or library. See [Kotlin support](https://kotlinlang.org/docs/releases.html).
+- [Kotlin's security support policy](https://kotlinlang.org/docs/releases.html#standard-library-security-support) covers the JVM standard library for the 2.5 release line through June 2, 2028. Check the support terms for other Kotlin tools and libraries separately.
 - Pin exact versions in the version catalog, verify the Gradle distribution checksum, and pin GitHub Actions to reviewed commit hashes. Do not use `+`, version ranges, snapshots or previews.
 - Gradle rejects prerelease dependency candidates. CI also checks declared versions with `verifyDependencyPolicy`. Dependabot proposes weekly updates for review; it does not merge them automatically.
 - For every upgrade, check Android minimum/target support, AGP/Gradle/Kotlin compatibility, migration notes, tests, lint, minified release builds, and affected device flows. Raise an explicit, documented exception if the newest stable release is incompatible.
