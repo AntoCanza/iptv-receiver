@@ -2,10 +2,40 @@
 
 ## Product decisions
 
-The implemented application is Android. The product direction also includes Windows,
-LG webOS and Samsung Tizen, with installed applications and performance assessed on
-each platform. The platform expansion below is a design direction, not a claim that
-those additional clients or their playback integrations have been implemented.
+Android is the released application. A separate webOS 4.x prototype in `webos/`
+uses one HTML video element, Web Crypto and IndexedDB. The standard build loads
+the bundled HLS engine on demand, with a native fallback. The `-NativeOnly` build
+omits the engine and uses LG playback for every format. For a redirected live media playlist, the
+engine can renew its location on the next scheduled retry after HTTP 509.
+For disjoint sequence ranges on simple live playlists without a shared clock,
+`webos/src/hls.js` can start a new timestamp mapping at the end of the buffered
+range. This uses the pinned hls.js fragment model at `LEVEL_UPDATED`.
+When updating hls.js, check event ordering and playback across forward and
+backward sequence changes on the physical TV.
+
+The LG runtime has a Fetch reader and lacks AbortController. On a direct
+live media playlist, `fragment.js` can stream ordinary clear segments
+to hls.js after the first segment loads in full. Install the fragment
+loader at `FRAG_LOADED` so it receives the second request. Playlists,
+ranges, keys and initialization segments continue through the XHR policy.
+Stopping cancels the reader. A request still waiting for headers on older
+webOS has its response body cancelled as soon as the headers arrive.
+The loader discards callbacks from cancelled requests.
+
+The same session sizes its forward queue from each rendition's declared
+and measured bitrates. The estimate uses media duration and byte count,
+independent of how fast a segment arrived. A full buffer lowers the byte
+budget for subsequent requests and retries. The live synchronization
+target stays independent of that budget.
+The session checks access to the selected channel at each retry. Only a
+viewer action can switch to another catalogue entry. The player confirms
+that the media clock advances before recording a successful start.
+
+The packaging script converts Android TV vector illustrations and icons to SVG
+and reuses the Android translations and launcher artwork. It merges the selected
+strings and application modules into one local script. The prototype ports
+selected Xtream and parental filtering rules to JavaScript. The compiled TV
+clients and the Windows client below remain design proposals.
 
 - One Android package for phones, tablets and TV. A TV launcher entry selects the same activity.
 - Native Kotlin, Jetpack Compose, lifecycle-aware ViewModels, coroutines and Flow.

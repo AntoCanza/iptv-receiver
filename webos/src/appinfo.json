@@ -1,0 +1,15 @@
+{
+  "id": "io.github.antocanza.iptvreceiver",
+  "version": "0.0.23",
+  "vendor": "AntoCanza",
+  "type": "web",
+  "requiredACG": [],
+  "main": "index.html",
+  "title": "IPTV Receiver",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "iconColor": "#101B31",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "enablePigScreenSaver": true
+}

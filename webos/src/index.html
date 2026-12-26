@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; child-src blob:; worker-src blob:; style-src 'self' file:; img-src 'self' file: http:; connect-src http:; media-src http: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+    <meta name="referrer" content="no-referrer">
+    <meta name="viewport" content="width=1920, initial-scale=1">
+    <title>IPTV Receiver</title>
+    <link rel="stylesheet" href="tv.css">
+</head>
+<body>
+    <div id="shell">
+        <header>
+            <div id="brand" class="brand"></div>
+            <div id="utilities"></div>
+        </header>
+        <main id="content">
+            <section class="story"><div class="eyebrow">IPTV Receiver</div>
+                <h1>Starting…</h1><p>If this screen stays open, close the app and check the webOS version.</p>
+            </section>
+        </main>
+        <footer><span id="hint"></span></footer>
+    </div>
+    <!-- Resizing this one element never replaces its media source. -->
+    <video id="screen" preload="none" hidden></video>
+    <div id="playback" role="status" hidden></div>
+    <div id="transport" hidden></div>
+    <div id="editor" hidden>
+        <div id="sheet">
+            <label id="inputLabel" for="entry"></label>
+            <input id="entry" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+            <div class="helper" id="editHint"></div>
+        </div>
+    </div>
+    <script src="receiver.js"></script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # IPTV Receiver user guide
 
-This guide describes Android **0.2.0 (versionCode 21)** for phones, tablets and Android TV devices running Android 8.0 or later. Windows, LG webOS and Samsung Tizen apps remain planned. The app requires your own Xtream-compatible provider account and supplies no channels, subscriptions or media.
+This guide describes Android **0.2.0 (versionCode 21)** for phones, tablets and Android TV devices running Android 8.0 or later. For the separate LG Developer Mode prototype, see the [webOS controls and installation guide](../webos/README.md). Windows and Samsung Tizen apps remain planned. The app requires your own Xtream-compatible provider account and supplies no channels, subscriptions or media.
 
 ## Install or update
 

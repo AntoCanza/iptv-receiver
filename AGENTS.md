@@ -5,8 +5,8 @@
 Client Android nativo per telefoni, tablet e Android TV, scritto in Kotlin con Jetpack Compose
 e Media3. L'utente collega il proprio provider Xtream; non sono inclusi abbonamenti,
 cataloghi o un backend applicativo. Android TV e Google TV usano lo stesso APK
-con un’interfaccia per telecomando. Windows, LG webOS e Samsung Tizen restano
-obiettivi successivi.
+con un’interfaccia per telecomando. Il prototipo webOS 4.x è separato nella
+cartella `webos/`. Windows e Samsung Tizen restano obiettivi successivi.
 
 - Usare `README.md` per l'avvio, `docs/USER_GUIDE.md` per i flussi dell'app e
   `CONTRIBUTING.md` per le convenzioni.
@@ -19,6 +19,14 @@ obiettivi successivi.
   discordanti, verificare questi file prima di proporre modifiche alle dipendenze.
 
 ## Configurazione e verifiche
+
+Per il prototipo LG seguire [webos/README.md](webos/README.md). Creare il pacchetto
+con `.\webos\Package.ps1` da PowerShell 7 su Windows. Aggiungere `-NativeOnly`
+per il pacchetto senza hls.js in `webos/build/native/`. Usare il computer solo per
+gli strumenti di sviluppo e la distribuzione. Eseguire l'app e tutte le prove
+webOS sul televisore fisico. Rispettare il limite di connessioni e lasciare
+intatti gli stream in uso. Non inserire dati del provider nel pacchetto,
+nelle acquisizioni, nei comandi o nei log. La procedura Android segue qui sotto.
 
 Aprire la radice in Android Studio. Seguire i prerequisiti del README: JDK 21,
 Android SDK Platform 37.2 e Build Tools 36.0.0. JDK 21 corrisponde alla CI;

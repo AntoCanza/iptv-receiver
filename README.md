@@ -32,7 +32,9 @@ History and viewing progress stay on your device, separately for each provider a
 
 Install updates over your existing copy to keep local data; the signing certificate must match. The [latest release](https://github.com/AntoCanza/iptv-receiver/releases/latest) includes a checksum and its source commit.
 
-This Android development build covers phones, tablets and Android TV. Check the version on GitHub Releases before installing. The TV interface requires 0.2.0 or later. Google Play distribution and clients for other operating systems remain planned. Selected playback flows have been checked on a Pixel 9 Pro XL; broader compatibility is still being tested. See [verification](docs/VERIFICATION.md) and the [roadmap](docs/ROADMAP.md).
+This Android development build covers phones, tablets and Android TV. Check the version on GitHub Releases before installing. The TV interface requires 0.2.0 or later. Google Play distribution remains planned. Selected playback flows have been checked on a Pixel 9 Pro XL. Broader compatibility is still being tested. See [verification](docs/VERIFICATION.md) and the [roadmap](docs/ROADMAP.md).
+
+**LG TV development** · The [webOS 4.x prototype](webos/README.md) packages as an IPK for Developer Mode. Automatic sign-in, live favourites, preview and full-screen live playback, movie details and series navigation have been checked on a physical LG. Sustained live playback and on-demand video still need further testing.
 
 ## Watch offline
 

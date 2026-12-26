@@ -96,8 +96,18 @@ The product direction is an installed application for each platform, prioritizin
 device playback and responsiveness. The owner selected compiled native TV apps on
 supported SDK versions: LG webOS 26 Re:New or later and Samsung Tizen 6.0 / 2021
 models or later. See [platform architecture](ARCHITECTURE.md#platform-expansion)
-for implementation candidates and native TV SDK limits. This is a plan only;
-the additional clients and their playback integrations remain unimplemented.
+for implementation candidates and native TV SDK limits. The compiled clients remain planned.
+
+A separate packaged web app in `webos/` targets older LG TVs. On the LG running
+webOS 4.4.0, live favourites and login survived an update and playback
+continued through full screen and back. The app renews redirected playlists
+after HTTP 509 and handles sequence jumps on simple HLS feeds. Prototype
+0.0.22 measures the live bitrate and adjusts the queue for each rendition.
+The LG kept playing during a 22-second pause in segment downloads.
+Version 0.0.23 loads hls.js on demand and adds an optional package using
+only the LG player.
+Automatic retries stay on the selected channel. Check sustained playback,
+decoder startup, on-demand playback, cold restarts and the physical remote.
 
 - [ ] Select supported Windows versions/architectures and LG/Samsung TV versions
   and model groups; confirm physical test-device access.
