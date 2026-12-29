@@ -1,6 +1,6 @@
 # IPTV Receiver user guide
 
-This guide describes Android **0.2.0 (versionCode 21)** for phones, tablets and Android TV devices running Android 8.0 or later. For the separate LG Developer Mode prototype, see the [webOS controls and installation guide](../webos/README.md). Windows and Samsung Tizen apps remain planned. The app requires your own Xtream-compatible provider account and supplies no channels, subscriptions or media.
+This guide describes Android **0.2.1 (versionCode 22)** for phones, tablets and Android TV devices running Android 8.0 or later. For the separate LG Developer Mode prototype, see the [webOS controls and installation guide](../webos/README.md). Windows and Samsung Tizen apps remain planned. The app requires your own Xtream-compatible provider account and supplies no channels, subscriptions or media.
 
 ## Install or update
 
@@ -19,7 +19,9 @@ Use the same APK on all three device types. Version 0.2.0 adds a TV launcher ent
 - Press **Back** to close the keyboard or an open menu, then return to the previous screen. The catalog remembers the selected item when you return from its details.
 - In a series, move **Right** from the play button to the episodes. In Watch history, move between playback and details. In Downloads, playback and removal are separate controls.
 - Use **Up** and **Down** to browse the TV guide, even for programmes without replay. Select the current programme to watch live or an eligible past programme to replay it.
-- In fullscreen video, **OK** pauses or resumes. **Left** and **Right** seek ten seconds on seekable recordings. **Up** opens the playback tools and **Down** returns to the transport. **Back** leaves playback. Picture-in-picture is available on supported mobile devices.
+- If your remote has **Info** or **Guide** buttons, use them during playback to open stream information or the current live channel’s guide.
+- In Live TV use **Channel Up** and **Channel Down** to page through the catalog. At the start of a row in a group, **Left** returns to its parent in left-to-right languages. Press **Stop** to close the preview.
+- In fullscreen video, **OK** pauses or resumes. **Left** and **Right** seek ten seconds on seekable recordings. **Up** opens the playback tools and **Down** returns to the transport. **Back** from an expanded live preview restores the list. In a separate player it leaves playback.
 
 ## Connect your provider
 
@@ -32,6 +34,10 @@ HTTP works automatically for account, media and artwork requests. Prefer HTTPS w
 ## Browse and search
 
 Choose **Live TV**, **Movies** or **Series** on Home to browse. **TV guide**, **Watch history** and **Downloads** are just below. The gear opens **Settings**.
+
+Select the star on a movie, series, live preview or channel guide to save or remove it. The Home star opens **Favourites** in the order you saved them. The Live TV star shows just your saved channels. Each account has its own list on this device. The app hides blocked or unavailable titles.
+
+In **Live TV**, select a channel to start the preview. On phones in portrait the list sits below the preview. On wider screens the two sit side by side. The schedule below the video stays on the playing channel while you browse. Select the same channel again or tap the expand icon for fullscreen. Back returns to the list without restarting the stream. Close the preview with the × button. Opening the full guide from the preview stops that stream.
 
 Use the magnifying glass on Home to search channels, movies and series together. Tap a type to narrow the results or select **All** to bring the other types back. On the first search, results appear as each catalog loads. If one section fails, you can retry it while keeping the other results.
 
@@ -54,7 +60,9 @@ Display settings offer **Fit**, **Zoom** and **Stretch**, separately from **Auto
 
 The subtitle icon appears when text tracks are available and includes **Off**. Audio selection appears for multiple audio tracks. Stream information shows reported formats and timeline values; unknown values stay unknown. Track availability depends on the actual stream, and a listed subtitle track may not carry visible cues. Display choices do not change source resolution or bitrate.
 
-Live playback prefers provider-advertised HLS, buffers ahead and retries temporary interruptions. This can delay startup and place viewing behind the broadcast. Persistent errors expose Retry; rejected access, certificate errors and unsupported decoding require resolving the underlying issue. See [playback behavior](CACHE_AND_PLAYBACK.md) for exact recovery limits.
+Live playback prefers HLS and can switch to TS on the same channel if the provider offers both. Open **Stream information** to see the format, buffered time, estimated delay when available, interruptions, reconnects and dropped video frames. **Go live** appears when the player has a newer safe position. Persistent errors expose Retry. See [playback behavior](CACHE_AND_PLAYBACK.md) for recovery limits.
+
+For movies and episodes, rapid presses of the ten-second buttons combine into one seek. On TV the time display previews the new position.
 
 ## Volume leveling
 
@@ -145,7 +153,7 @@ Watch state is saved to the same account-scoped database used for streaming. A m
 
 ## TV guide and replay
 
-Open **TV guide** from Home, or use the guide action for the current live channel. Choose **Now and next** or **Past programmes** and search by programme name. The guide groups listings by local date and highlights the current programme when the schedule is unambiguous. Overlapping provider entries are flagged as conflicts.
+Open **TV guide** from Home, or use the guide action for the current live channel. On TV the schedule beside the list follows the highlighted channel without starting a stream. Select a channel to see its complete guide. Choose **Now and next** or **Past programmes** and search by programme name. The guide groups listings by local date and highlights the current programme when the schedule is unambiguous. Overlapping provider entries are flagged as conflicts.
 
 Replay appears only for ended programmes whose channel and programme advertise an eligible archive within the provider's retention window. The provider supplies the schedule and archive media, so availability and programme identity can vary. Opening the guide from a live player closes that player before another stream starts. A simultaneous multi-channel grid and XMLTV import remain planned.
 

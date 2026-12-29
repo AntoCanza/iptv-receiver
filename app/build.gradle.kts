@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.antocanza.iptvreceiver"
         minSdk = 26
         targetSdk = 36
-        versionCode = 21
-        versionName = "0.2.0"
+        versionCode = 22
+        versionName = "0.2.1"
         testInstrumentationRunner = "io.github.antocanza.iptvreceiver.PlaybackDeviceChecks"
     }
 
@@ -50,7 +50,6 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
-    implementation(libs.compose.tooling.preview)
     implementation(libs.activity.compose)
     implementation(libs.appcompat)
     implementation(libs.lifecycle.viewmodel.compose)
@@ -66,7 +65,6 @@ dependencies {
     implementation(libs.coil.cache.control)
     implementation(libs.okhttp)
     implementation(libs.work.runtime)
-    debugImplementation(libs.compose.tooling)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.mockwebserver)

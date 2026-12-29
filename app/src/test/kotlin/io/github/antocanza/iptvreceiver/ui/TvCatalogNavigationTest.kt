@@ -5,6 +5,14 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class TvCatalogNavigationTest {
+    @Test fun `channel keys page by visible rows and stop at either end`() {
+        assertEquals(9, tvCatalogPage(4, 1, 21, 5, forward = true))
+        assertEquals(0, tvCatalogPage(2, 1, 21, 5, forward = false))
+        assertEquals(11, tvCatalogPage(2, 3, 21, 11, forward = true))
+        assertEquals(19, tvCatalogPage(14, 3, 20, 9, forward = true))
+        assertEquals(1, tvCatalogPage(4, 3, 21, 9, forward = false))
+    }
+
     @Test fun `fourth poster remains in the fourth column through a long catalog`() {
         var index = 3
         repeat(11) { row ->

@@ -1,5 +1,7 @@
 package io.github.antocanza.iptvreceiver.ui
 
+import android.view.KeyEvent.KEYCODE_CHANNEL_DOWN
+import android.view.KeyEvent.KEYCODE_CHANNEL_UP
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -21,6 +23,14 @@ import kotlinx.coroutines.flow.first
 // Up from the top row leaves the grid for the toolbar. Down never wraps to a different column
 // unless the last row is shorter, in which case the nearest available card wins.
 internal enum class TvCatalogMove { UP, DOWN, PREVIOUS, NEXT }
+
+internal fun tvCatalogPage(index: Int, columns: Int, count: Int, visible: Int, forward: Boolean): Int {
+    val page = maxOf(1, visible / columns) * columns
+    val column = index % columns
+    val lastRow = (count - 1) / columns * columns
+    val row = (index - column + if (forward) page else -page).coerceIn(0, lastRow)
+    return minOf(row + column, count - 1)
+}
 
 internal fun tvCatalogStep(index: Int, columns: Int, count: Int, move: TvCatalogMove): Int? {
     val column = index % columns
@@ -49,14 +59,16 @@ internal fun TvCatalogGrid(
     grid: LazyGridState,
     columns: Int,
     count: Int,
+    allowSideExit: Boolean = false,
+    parent: (() -> Unit)? = null,
     keyAt: (Int) -> String,
     tools: @Composable ColumnScope.(enterResults: Modifier) -> Unit,
     card: @Composable (index: Int, modifier: Modifier, visible: Boolean) -> Unit,
 ) {
     var lastKey by rememberSaveable(grid) { mutableStateOf<String?>(null) }
     var lastIndex by rememberSaveable(grid) { mutableIntStateOf(0) }
-    // Run once on entry, never steal focus from a user typing or changing filters.
-    var pending by remember { mutableStateOf(tvCatalogRestore(lastKey, lastIndex, count, keyAt)) }
+    // Restore on entry and when the preview changes the column count, never on a search edit.
+    var pending by remember(columns) { mutableStateOf(tvCatalogRestore(lastKey, lastIndex, count, keyAt)) }
     val visibleKeys by remember(grid) { derivedStateOf {
         grid.layoutInfo.visibleItemsInfo.filter {
             it.offset.y < grid.layoutInfo.viewportEndOffset && it.offset.y + it.size.height > grid.layoutInfo.viewportStartOffset
@@ -101,6 +113,13 @@ internal fun TvCatalogGrid(
                     }
                 }.onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val origin = pending?.takeIf { it in 0 until count } ?: index
+                    val code = event.nativeKeyEvent.keyCode
+                    if (code == KEYCODE_CHANNEL_DOWN || code == KEYCODE_CHANNEL_UP) {
+                        val next = tvCatalogPage(origin, columns, count, visibleKeys.size, code == KEYCODE_CHANNEL_DOWN)
+                        if (next != origin) pending = next
+                        return@onPreviewKeyEvent true
+                    }
                     val move = when (event.key) {
                         Key.DirectionDown -> TvCatalogMove.DOWN
                         Key.DirectionUp -> TvCatalogMove.UP
@@ -108,8 +127,9 @@ internal fun TvCatalogGrid(
                         Key.DirectionRight -> if (rtl) TvCatalogMove.PREVIOUS else TvCatalogMove.NEXT
                         else -> return@onPreviewKeyEvent false
                     }
-                    val origin = pending?.takeIf { it in 0 until count } ?: index
                     val next = tvCatalogStep(origin, columns, count, move) ?: return@onPreviewKeyEvent false
+                    if (next == origin && allowSideExit && move == TvCatalogMove.NEXT) return@onPreviewKeyEvent false
+                    if (next == origin && move == TvCatalogMove.PREVIOUS && event.nativeKeyEvent.repeatCount == 0) parent?.invoke()
                     if (next != origin) pending = next
                     true
                 }.tvFocus()

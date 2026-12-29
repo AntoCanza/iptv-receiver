@@ -56,6 +56,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import io.github.antocanza.iptvreceiver.R
 import io.github.antocanza.iptvreceiver.ReceiverApplication
 import io.github.antocanza.iptvreceiver.data.ParentalCatalogRepository
+import io.github.antocanza.iptvreceiver.data.Favourites
 import io.github.antocanza.iptvreceiver.data.WatchTarget
 import io.github.antocanza.iptvreceiver.model.CatalogItem
 import io.github.antocanza.iptvreceiver.model.CatalogRepository
@@ -73,13 +74,18 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
     val navigation = rememberNavController()
     val tv = LocalTv.current
     val container = LocalContext.current.applicationContext as ReceiverApplication
+    val favourites = remember(session) {
+        Favourites(container.getSharedPreferences("favourites", android.content.Context.MODE_PRIVATE), session.connection)
+    }
     val policy by container.parentalControls.policy.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var resolvingPlayback by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<FailureReason?>(null) }
     var resumeRequest by remember { mutableStateOf<ResumeRequest?>(null) }
     val currentEntry by navigation.currentBackStackEntryAsState()
-    SubscriptionReminder(model, session, allowed = currentEntry?.destination?.route != "player" && resumeRequest == null && !resolvingPlayback)
+    val browsingLive = currentEntry?.arguments?.getString("type") == ContentType.LIVE.name
+    SubscriptionReminder(model, session, allowed = currentEntry?.destination?.route != "player" && !browsingLive &&
+        resumeRequest == null && !resolvingPlayback)
     suspend fun openPlayback(target: WatchTarget, resolve: () -> PlaybackSource, position: Long, restart: Boolean = false) {
         if (repository is ParentalCatalogRepository) repository.authorizeEpisode(session.connection, target)
         val source = resolve()
@@ -170,7 +176,13 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                     guide = { navigation.navigate("guide_browse/root") { launchSingleTop = true } },
                     openHistory = { navigation.navigate("history") { launchSingleTop = true } },
                     downloads = { openDownloads(false) },
+                    favourites = { navigation.navigate("favourites") { launchSingleTop = true } },
                     resume = { target -> playFromDetails(target, restart = false) { historySource(target) } })
+            }
+            composable("favourites") {
+                ScreenFrame(stringResource(R.string.favourites), back = { navigation.popBackStack() }) {
+                    FavouritesScreen(repository, session.connection, favourites, policy.revision, false, ::openItem)
+                }
             }
             composable("search") {
                 key(policy.revision) {
@@ -224,6 +236,13 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
             }
             composable("browse/{type}/{category}") { entry ->
                 val type = ContentType.valueOf(checkNotNull(entry.arguments?.getString("type")))
+                if (type == ContentType.LIVE) {
+                    LiveBrowser(repository, session, model, favourites, policy.revision, leave = { navigation.popBackStack() }) {
+                        model.select(it)
+                        navigation.navigate("guide/${Uri.encode(it.id)}")
+                    }
+                    return@composable
+                }
                 val categoryId = entry.arguments?.getString("category")?.takeUnless { it == "root" }
                 val browser: CatalogViewModel = viewModel(key = "catalog:${policy.revision}", factory = viewModelFactory {
                     initializer { CatalogViewModel(repository, session.connection, type, categoryId) }
@@ -244,14 +263,29 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                 })
                 val state by browser.state.collectAsStateWithLifecycle()
                 ScreenFrame(state.title.ifBlank { stringResource(R.string.tv_guide) }, back = { navigation.popBackStack() }) {
-                    CatalogScreen(state, ContentType.LIVE, browser::load, browser::setQuery, browser::showAll, browser::loadAllItems,
-                        openCategory = { navigation.navigate("guide_browse/${Uri.encode(it)}") },
-                        openItem = { model.select(it); navigation.navigate("guide/${it.id}") })
+                    var highlighted by remember(browser) { mutableStateOf<CatalogItem?>(null) }
+                    Row(Modifier.fillMaxSize()) {
+                        Box(Modifier.weight(1f)) {
+                            CatalogScreen(state, ContentType.LIVE, browser::load, browser::setQuery, browser::showAll, browser::loadAllItems,
+                                openCategory = { navigation.navigate("guide_browse/${Uri.encode(it)}") },
+                                openItem = { model.select(it); navigation.navigate("guide/${Uri.encode(it.id)}") },
+                                highlight = { highlighted = it })
+                        }
+                        if (tv) highlighted?.let { channel ->
+                            Column(Modifier.fillMaxWidth(0.38f).padding(12.dp)) {
+                                Text(channel.title, style = MaterialTheme.typography.titleLarge, maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.height(12.dp))
+                                LiveSchedule(repository, session.connection, channel, policy.revision, Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
                 }
             }
             composable("guide/{id}") {
                 val item = model.selectedItem?.takeIf { it.type == ContentType.LIVE }
-                ScreenFrame(item?.title ?: stringResource(R.string.tv_guide), back = { navigation.popBackStack() }) {
+                ScreenFrame(item?.title ?: stringResource(R.string.tv_guide), back = { navigation.popBackStack() },
+                    action = { if (item != null) FavouriteButton(favourites, item) }) {
                     if (item != null) {
                         val guide: GuideViewModel = viewModel(key = "guide:${policy.revision}", factory = viewModelFactory {
                             initializer { GuideViewModel(repository, session.connection, item) }
@@ -276,7 +310,8 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) { details.refreshProgress()?.join(); awaitCancellation() }
                     }
                     ScreenFrame((state.movie?.item?.title ?: state.series?.title ?: item.title)
-                        .ifBlank { stringResource(R.string.untitled) }, back = { navigation.popBackStack() }) {
+                        .ifBlank { stringResource(R.string.untitled) }, back = { navigation.popBackStack() },
+                        action = { FavouriteButton(favourites, item) }) {
                         val downloads: DownloadsViewModel = viewModel(factory = viewModelFactory { initializer { DownloadsViewModel(container.downloads) } })
                         val downloaded by container.downloads.store.entries.collectAsStateWithLifecycle()
                         val downloadState by downloads.state.collectAsStateWithLifecycle()
@@ -304,13 +339,18 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
                     val target = model.watchTarget
                     val playback: PlaybackViewModel = viewModel(factory = viewModelFactory {
-                        initializer { PlaybackViewModel(ExoPlaybackEngine(context, source,
-                            volumeLevelingEnabled = container.playbackPreferences.volumeLevelingEnabled.value) {
-                            if (target != null) model.recordWatch(target, session)
-                        }, landscape, startPositionMs = model.playbackStartMs,
-                            onProgress = if (target != null && target.item.type != ContentType.LIVE) { progress ->
-                                model.recordProgress(target, session, progress, source)
-                            } else null) }
+                        initializer {
+                            val started: () -> Unit = { if (target != null) model.recordWatch(target, session) }
+                            val engine = if (source.isLive && target != null) {
+                                livePlayer(container, repository, session, target.item, source, started)
+                            } else ExoPlaybackEngine(context, source,
+                                volumeLevelingEnabled = container.playbackPreferences.volumeLevelingEnabled.value,
+                                onFirstPlayback = started)
+                            PlaybackViewModel(engine, landscape, startPositionMs = model.playbackStartMs,
+                                onProgress = if (target != null && target.item.type != ContentType.LIVE) { progress ->
+                                    model.recordProgress(target, session, progress, source)
+                                } else null)
+                        }
                     })
                     val requestedFullscreen by playback.fullscreen.collectAsStateWithLifecycle()
                     val fullscreen = tv || requestedFullscreen

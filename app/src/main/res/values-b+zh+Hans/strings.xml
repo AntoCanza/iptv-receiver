@@ -243,4 +243,19 @@
   <string name="connecting">正在连接…</string>
   <string name="previous_titles">上一组影片</string>
   <string name="next_titles">下一组影片</string>
+  <string name="favourites">收藏</string>
+  <string name="add_favourite">添加到收藏</string>
+  <string name="remove_favourite">取消收藏</string>
+  <string name="no_favourites">暂无收藏</string>
+  <string name="favourite_help">选择星标即可收藏。</string>
+  <string name="live_buffer">缓冲</string>
+  <string name="live_delay">直播延迟</string>
+  <string name="live_gaps">卡顿</string>
+  <string name="live_reconnects">重新连接</string>
+  <string name="live_dropped">丢帧</string>
+  <string name="live_jump">回到直播</string>
+  <string name="live_format">直播流</string>
+  <string name="full_screen">全屏</string>
+  <string name="stop_playback">停止播放</string>
+  <string name="player_slow">加载时间比平时长…</string>
 </resources>

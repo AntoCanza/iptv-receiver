@@ -243,4 +243,19 @@
   <string name="connecting">Connessione…</string>
   <string name="previous_titles">Titoli precedenti</string>
   <string name="next_titles">Titoli successivi</string>
+  <string name="favourites">Preferiti</string>
+  <string name="add_favourite">Aggiungi ai preferiti</string>
+  <string name="remove_favourite">Rimuovi dai preferiti</string>
+  <string name="no_favourites">Nessun preferito</string>
+  <string name="favourite_help">Apri un titolo e seleziona la stella per salvarlo.</string>
+  <string name="live_buffer">Buffer</string>
+  <string name="live_delay">Ritardo stimato</string>
+  <string name="live_gaps">Blocchi</string>
+  <string name="live_reconnects">Riconnessioni</string>
+  <string name="live_dropped">Fotogrammi persi</string>
+  <string name="live_jump">Torna alla diretta</string>
+  <string name="live_format">Flusso</string>
+  <string name="full_screen">Schermo intero</string>
+  <string name="stop_playback">Interrompi riproduzione</string>
+  <string name="player_slow">Il caricamento sta richiedendo più tempo del solito…</string>
 </resources>

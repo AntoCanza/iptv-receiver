@@ -24,6 +24,8 @@ class TvPlaybackControlsTest {
 
     @Test fun `dedicated media keys work from either row and system navigation stays available`() {
         for (toolbar in listOf(false, true)) {
+            assertEquals(TvTransport.INFO, tvTransport(KeyEvent.KEYCODE_INFO, toolbar))
+            assertEquals(TvTransport.GUIDE, tvTransport(KeyEvent.KEYCODE_GUIDE, toolbar))
             assertEquals(TvTransport.TOGGLE, tvTransport(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, toolbar))
             assertEquals(TvTransport.PLAY, tvTransport(KeyEvent.KEYCODE_MEDIA_PLAY, toolbar))
             assertEquals(TvTransport.PAUSE, tvTransport(KeyEvent.KEYCODE_MEDIA_PAUSE, toolbar))
@@ -35,10 +37,10 @@ class TvPlaybackControlsTest {
     }
 
     @Test fun `seeks use ten seconds and stay inside the known timeline`() {
-        assertEquals(0L, tvSeekPosition(2_000, 30_000, forward = false))
-        assertEquals(2_000L, tvSeekPosition(12_000, 30_000, forward = false))
-        assertEquals(22_000L, tvSeekPosition(12_000, 30_000, forward = true))
-        assertEquals(30_000L, tvSeekPosition(29_000, 30_000, forward = true))
-        assertEquals(39_000L, tvSeekPosition(29_000, -1, forward = true))
+        assertEquals(0L, skipPosition(2_000, 30_000, forward = false))
+        assertEquals(2_000L, skipPosition(12_000, 30_000, forward = false))
+        assertEquals(22_000L, skipPosition(12_000, 30_000, forward = true))
+        assertEquals(30_000L, skipPosition(29_000, 30_000, forward = true))
+        assertEquals(39_000L, skipPosition(29_000, -1, forward = true))
     }
 }

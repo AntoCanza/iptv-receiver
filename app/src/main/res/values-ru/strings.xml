@@ -243,4 +243,19 @@
   <string name="connecting">Подключение…</string>
   <string name="previous_titles">Предыдущие видео</string>
   <string name="next_titles">Следующие видео</string>
+  <string name="favourites">Избранное</string>
+  <string name="add_favourite">В избранное</string>
+  <string name="remove_favourite">Убрать из избранного</string>
+  <string name="no_favourites">Избранное пусто</string>
+  <string name="favourite_help">Нажмите звезду рядом с названием.</string>
+  <string name="live_buffer">Буфер</string>
+  <string name="live_delay">Задержка</string>
+  <string name="live_gaps">Паузы</string>
+  <string name="live_reconnects">Переподключения</string>
+  <string name="live_dropped">Потеря кадров</string>
+  <string name="live_jump">К прямому эфиру</string>
+  <string name="live_format">Поток</string>
+  <string name="full_screen">На весь экран</string>
+  <string name="stop_playback">Остановить воспроизведение</string>
+  <string name="player_slow">Загрузка занимает больше времени, чем обычно…</string>
 </resources>

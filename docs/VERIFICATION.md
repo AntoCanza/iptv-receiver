@@ -1,6 +1,12 @@
 # Verification record
 
-Android development version 0.2.0 (versionCode 21), December 20, 2026. Package `io.github.antocanza.iptvreceiver`.
+Android development version 0.2.1 (versionCode 22), December 29, 2026. Package `io.github.antocanza.iptvreceiver`.
+
+## Live preview, favourites and recovery — version 0.2.1
+
+Verification for this update uses [Android CI](https://github.com/AntoCanza/iptv-receiver/actions/workflows/android.yml). The JVM fixtures cover retained preview sessions, blocked selections, guide timing, favourites filtering, remote paging, grouped seeks, manifest renewal and recovery while buffering or stalled. The workflow also runs lint, builds and release policy checks.
+
+The workflow does not launch a device or emulator. On phones, tablets and Google TV, real video, audio, 4K performance, navigation, rotation and picture-in-picture still need device checks on this version. Results for earlier Android versions and the separate webOS player do not establish these outcomes.
 
 ## TV remote navigation and mobile compatibility — version 0.2.0
 

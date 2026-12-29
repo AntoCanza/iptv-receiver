@@ -52,7 +52,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 data class GuideState(val busy: Boolean = true, val programmes: List<Programme> = emptyList(), val error: FailureReason? = null,
-    val channel: CatalogItem? = null)
+    val channel: CatalogItem? = null, val asOfSeconds: Long = 0)
 
 class GuideViewModel(private val repository: CatalogRepository, private val connection: ProviderConnection,
     private val channel: CatalogItem) : ViewModel() {

@@ -243,4 +243,19 @@
   <string name="connecting">接続中…</string>
   <string name="previous_titles">前の作品</string>
   <string name="next_titles">次の作品</string>
+  <string name="favourites">お気に入り</string>
+  <string name="add_favourite">お気に入りに追加</string>
+  <string name="remove_favourite">お気に入りから削除</string>
+  <string name="no_favourites">お気に入りはありません</string>
+  <string name="favourite_help">星を選択すると保存できます。</string>
+  <string name="live_buffer">バッファ</string>
+  <string name="live_delay">遅延</string>
+  <string name="live_gaps">中断</string>
+  <string name="live_reconnects">再接続</string>
+  <string name="live_dropped">ドロップフレーム</string>
+  <string name="live_jump">ライブに戻る</string>
+  <string name="live_format">ストリーム</string>
+  <string name="full_screen">全画面表示</string>
+  <string name="stop_playback">再生を停止</string>
+  <string name="player_slow">読み込みに時間がかかっています…</string>
 </resources>

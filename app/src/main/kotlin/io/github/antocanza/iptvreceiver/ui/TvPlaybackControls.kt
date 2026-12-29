@@ -30,7 +30,7 @@ import io.github.antocanza.iptvreceiver.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
-internal enum class TvTransport { TOGGLE, PLAY, PAUSE, BACKWARD, FORWARD, TOOLS, TRANSPORT }
+internal enum class TvTransport { TOGGLE, PLAY, PAUSE, BACKWARD, FORWARD, TOOLS, TRANSPORT, INFO, GUIDE }
 
 /** Media buttons work throughout the overlay. OK and horizontal arrows belong to the focused control. */
 internal fun tvTransport(keyCode: Int, inTools: Boolean): TvTransport? = when (keyCode) {
@@ -39,6 +39,8 @@ internal fun tvTransport(keyCode: Int, inTools: Boolean): TvTransport? = when (k
     KeyEvent.KEYCODE_MEDIA_PAUSE -> TvTransport.PAUSE
     KeyEvent.KEYCODE_MEDIA_REWIND -> TvTransport.BACKWARD
     KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> TvTransport.FORWARD
+    KeyEvent.KEYCODE_INFO -> TvTransport.INFO
+    KeyEvent.KEYCODE_GUIDE -> TvTransport.GUIDE
     KeyEvent.KEYCODE_DPAD_DOWN -> TvTransport.TRANSPORT
     else -> if (inTools) null else when (keyCode) {
         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> TvTransport.TOGGLE
@@ -48,14 +50,6 @@ internal fun tvTransport(keyCode: Int, inTools: Boolean): TvTransport? = when (k
         else -> null
     }
 }
-
-internal fun tvSeekPosition(position: Long, duration: Long, forward: Boolean): Long {
-    val end = duration.takeIf { it >= 0 } ?: Long.MAX_VALUE
-    return (position + if (forward) 10_000L else -10_000L).coerceIn(0L, end)
-}
-
-private val PlaybackViewModel.canSeekOnTv: Boolean get() = !isLive && player.isCurrentMediaItemSeekable &&
-    player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
 
 private fun PlaybackViewModel.playOnTv() {
     if (player.playerError != null || player.playbackState == Player.STATE_IDLE ||
@@ -79,15 +73,16 @@ internal fun TvPlaybackControls(model: PlaybackViewModel, guide: (() -> Unit)?, 
     var inTools by remember { mutableStateOf(false) }
     var visible by remember(player) { mutableStateOf(true) }
     var interaction by remember(player) { mutableIntStateOf(0) }
+    var showInfo by remember(player) { mutableStateOf(false) }
     var playing by remember(player) { mutableStateOf(player.isPlaying) }
-    var canSeek by remember(player) { mutableStateOf(model.canSeekOnTv) }
+    var canSeek by remember(player) { mutableStateOf(model.canSkip) }
     var showPause by remember(player) { mutableStateOf(player.playWhenReady && player.playbackState != Player.STATE_ENDED) }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
                 playing = player.isPlaying
-                canSeek = model.canSeekOnTv
+                canSeek = model.canSkip
                 showPause = player.playWhenReady && player.playbackState != Player.STATE_ENDED
             }
         }
@@ -105,6 +100,8 @@ internal fun TvPlaybackControls(model: PlaybackViewModel, guide: (() -> Unit)?, 
     fun handle(command: TvTransport) {
         interaction++
         when (command) {
+            TvTransport.INFO -> showInfo = true
+            TvTransport.GUIDE -> guide?.invoke()
             TvTransport.TOOLS -> tools.requestFocus()
             TvTransport.TRANSPORT -> center.requestFocus()
             TvTransport.PAUSE -> model.pause()
@@ -112,15 +109,15 @@ internal fun TvPlaybackControls(model: PlaybackViewModel, guide: (() -> Unit)?, 
             TvTransport.TOGGLE -> if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
                 model.pause()
             } else model.playOnTv()
-            TvTransport.BACKWARD, TvTransport.FORWARD -> if (model.canSeekOnTv) {
-                player.seekTo(tvSeekPosition(player.currentPosition, player.duration, command == TvTransport.FORWARD))
-            }
+            TvTransport.BACKWARD, TvTransport.FORWARD -> model.skip(command == TvTransport.FORWARD)
         }
     }
 
+    if (showInfo) StreamInfo(model) { showInfo = false }
     Box(Modifier.fillMaxSize().onPreviewKeyEvent { event ->
         val key = event.nativeKeyEvent
         val command = tvTransport(key.keyCode, inTools) ?: return@onPreviewKeyEvent false
+        if (command == TvTransport.GUIDE && guide == null) return@onPreviewKeyEvent false
         // A held arrow can scrub repeatedly. A held OK must never alternate play/pause.
         if (key.action == KeyEvent.ACTION_DOWN &&
             (key.repeatCount == 0 || command == TvTransport.BACKWARD || command == TvTransport.FORWARD)) {
@@ -155,13 +152,15 @@ internal fun TvPlaybackControls(model: PlaybackViewModel, guide: (() -> Unit)?, 
                 else Spacer(Modifier.weight(1f))
             }
             if (model.isLive) Text(stringResource(R.string.live_tv), color = MaterialTheme.colorScheme.primary)
-            else if (visible) TvPlaybackProgress(player)
+            else if (visible) TvPlaybackProgress(model)
         }
     }
 }
 
 @Composable
-private fun TvPlaybackProgress(player: Player) {
+private fun TvPlaybackProgress(model: PlaybackViewModel) {
+    val player = model.player
+    val pending by model.seekPreview.collectAsState()
     var position by remember(player) { mutableLongStateOf(player.currentPosition) }
     var duration by remember(player) { mutableLongStateOf(player.duration) }
     LaunchedEffect(player) {
@@ -173,9 +172,10 @@ private fun TvPlaybackProgress(player: Player) {
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(formatWatchTime(position.coerceAtLeast(0)), color = Color.White)
+        val shown = pending ?: position.coerceAtLeast(0)
+        Text(formatWatchTime(shown), color = Color.White)
         if (duration > 0) {
-            LinearProgressIndicator(progress = { (position.toFloat() / duration).coerceIn(0f, 1f) },
+            LinearProgressIndicator(progress = { (shown.toFloat() / duration).coerceIn(0f, 1f) },
                 modifier = Modifier.weight(1f), drawStopIndicator = {})
             Text(formatWatchTime(duration), color = Color.White)
         }

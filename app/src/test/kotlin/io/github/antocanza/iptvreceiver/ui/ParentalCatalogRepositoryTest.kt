@@ -65,6 +65,26 @@ class ParentalCatalogRepositoryTest {
         assertTrue(runCatching { restarted.series(connection, adult.copy(type = ContentType.SERIES)) }.isFailure)
     }
 
+    @Test fun `saved items preserve type and order while filtering forbidden and missing IDs on every visit`() = runTest {
+        val controls = ParentalControls(folder.root.resolve("favourites.bin"))
+        var requests = 0
+        val fixture = source()
+        val provider = object : CatalogRepository by fixture {
+            override suspend fun items(connection: ProviderConnection, type: ContentType, categoryId: String?): List<CatalogItem> {
+                requests++
+                return fixture.items(connection, type, categoryId)
+            }
+        }
+        val repository = ParentalCatalogRepository(provider, controls)
+        val ids = linkedSetOf("SERIES:1", "LIVE:missing", "LIVE:2", "MOVIE:1", "LIVE:1", "LIVE:3")
+        val expected = listOf("SERIES:1", "MOVIE:1", "LIVE:1")
+        repeat(2) { assertEquals(expected, repository.favourites(connection, ids).map { it.favouriteKey }) }
+        assertEquals(3, requests)
+        controls.update(controls.create("parent-password"), category = categoryKey(connection, ContentType.LIVE, "safe"), blocked = true)
+        assertEquals(expected.take(2), repository.favourites(connection, ids).map { it.favouriteKey })
+        assertEquals(3, requests)
+    }
+
     @Test fun `new policy immediately applies to cached items and reset reinstates adult blocking`() = runTest {
         val controls = ParentalControls(folder.root.resolve("settings.bin"))
         val access = controls.create("parent-password")

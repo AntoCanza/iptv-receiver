@@ -76,6 +76,82 @@ class LivePlaybackRecoveryTest {
         assertEquals(3, session.reloads)
     }
 
+    @Test fun `a filling buffer gets time to recover and only a stalled one is reopened`() = runTest {
+        val session = session()
+        session.recovery.prepareAndPlay()
+        runCurrent()
+        repeat(10) {
+            session.player.buffered += 100
+            advance(5_000)
+        }
+        advance(29_999)
+        assertEquals(1, session.reloads)
+        assertEquals(PlaybackRecoveryState.NONE, session.recovery.state.value)
+        advance(1_001)
+        assertEquals(2, session.reloads)
+    }
+
+    @Test fun `data arriving during the retry delay preserves the current source`() = runTest {
+        val session = session()
+        session.recovery.prepareAndPlay()
+        advance(30_000)
+        session.player.buffered = 1_000
+        advance(1_000)
+        assertEquals(PlaybackRecoveryState.NONE, session.recovery.state.value)
+        assertEquals(1, session.reloads)
+        session.player.ready()
+        advance(30_000)
+        assertEquals(0, session.recovery.reconnects)
+    }
+
+    @Test fun `an invalid playlist can use the alternate format but never bypasses TLS`() = runTest {
+        for (blocked in listOf(false, true)) {
+            val session = session(canSwitchToTs = true)
+            session.recovery.prepareAndPlay()
+            session.player.fail(PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+                if (blocked) SSLHandshakeException("Fixture") else null)
+            advance(1_000)
+            assertEquals(!blocked, session.ts)
+            assertEquals(if (blocked) 1 else 2, session.reloads)
+            session.recovery.release()
+        }
+    }
+
+    @Test fun `a frozen decoder switches only when TS is offered and checks progress again before opening`() = runTest {
+        for (offered in listOf(false, true)) {
+            val session = session(canSwitchToTs = offered)
+            session.recovery.prepareAndPlay()
+            session.player.buffered = 8_000
+            session.player.frozen = true
+            session.player.ready()
+            advance(5_000)
+            session.player.frozen = false
+            advance(1_000)
+            assertEquals(1, session.reloads)
+            assertEquals(0, session.recovery.interruptions)
+            session.player.frozen = true
+            advance(6_000)
+            assertEquals(2, session.reloads)
+            assertEquals(offered, session.ts)
+            assertEquals(1, session.recovery.interruptions)
+            assertEquals(1, session.recovery.reconnects)
+            session.recovery.release()
+        }
+    }
+
+    @Test fun `two fresh HLS retries precede TS and a manual restart restores the primary format`() = runTest {
+        val session = session(canSwitchToTs = true)
+        session.recovery.prepareAndPlay()
+        for (wait in listOf(1_000L, 2_000L, 4_000L)) {
+            session.player.fail(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
+            advance(wait)
+            assertEquals(wait == 4_000L, session.ts)
+        }
+        session.recovery.prepareAndPlay()
+        assertFalse(session.ts)
+        assertEquals(5, session.reloads)
+    }
+
     @Test fun `temporary buffering clears its watchdog without reopening a healthy stream`() = runTest {
         val session = session()
         session.recovery.prepareAndPlay()
@@ -190,19 +266,21 @@ class LivePlaybackRecoveryTest {
 
     private fun TestScope.advance(ms: Long) { advanceTimeBy(ms); runCurrent() }
 
-    private fun TestScope.session(isLive: Boolean = true): Session {
+    private fun TestScope.session(isLive: Boolean = true, canSwitchToTs: Boolean = false): Session {
         val session = Session()
-        session.recovery = LivePlaybackRecovery(session.player.proxy, isLive, backgroundScope, reloadStream = {
+        session.recovery = LivePlaybackRecovery(session.player.proxy, isLive, backgroundScope, canSwitchToTs) { ts ->
+            session.ts = ts
             session.reloads++
             session.player.position = 0
             session.player.changeState(Player.STATE_BUFFERING)
-        })
+        }
         return session
     }
 
     private class Session {
         val player = FakePlayer()
         var reloads = 0
+        var ts = false
         lateinit var recovery: LivePlaybackRecovery
     }
 
@@ -212,6 +290,8 @@ class LivePlaybackRecoveryTest {
         var state = Player.STATE_IDLE
         var playWhenReady = false
         var position = 0L
+        var frozen = false
+        var buffered = 0L
         var prepareCalls = 0
         private val isPlaying get() = playWhenReady && state == Player.STATE_READY
         val proxy = Proxy.newProxyInstance(Player::class.java.classLoader, arrayOf(Player::class.java)) { _, method, args ->
@@ -220,6 +300,11 @@ class LivePlaybackRecoveryTest {
                 "removeListener" -> { listeners.remove(args!![0] as Player.Listener); null }
                 "getPlayWhenReady" -> playWhenReady
                 "getPlaybackState" -> state
+                "getTotalBufferedDuration" -> buffered
+                "getCurrentPosition" -> {
+                    if (isPlaying && !frozen) position += 1_000
+                    position
+                }
                 "isPlaying" -> isPlaying
                 "prepare" -> { prepareCalls++; changeState(Player.STATE_BUFFERING); null }
                 "play" -> { changePlayWhenReady(true); null }

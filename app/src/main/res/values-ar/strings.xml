@@ -243,4 +243,19 @@
   <string name="connecting">جارٍ الاتصال…</string>
   <string name="previous_titles">العناوين السابقة</string>
   <string name="next_titles">العناوين التالية</string>
+  <string name="favourites">المفضلة</string>
+  <string name="add_favourite">إضافة إلى المفضلة</string>
+  <string name="remove_favourite">إزالة من المفضلة</string>
+  <string name="no_favourites">المفضلة فارغة</string>
+  <string name="favourite_help">اختر النجمة لحفظ العنوان.</string>
+  <string name="live_buffer">المخزن المؤقت</string>
+  <string name="live_delay">تأخر البث</string>
+  <string name="live_gaps">التوقفات</string>
+  <string name="live_reconnects">إعادة الاتصال</string>
+  <string name="live_dropped">الإطارات المفقودة</string>
+  <string name="live_jump">العودة إلى البث المباشر</string>
+  <string name="live_format">البث</string>
+  <string name="full_screen">ملء الشاشة</string>
+  <string name="stop_playback">إيقاف التشغيل</string>
+  <string name="player_slow">يستغرق التحميل وقتًا أطول من المعتاد…</string>
 </resources>

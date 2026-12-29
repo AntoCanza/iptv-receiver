@@ -31,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,17 +67,19 @@ import io.github.antocanza.iptvreceiver.MainActivity
 import io.github.antocanza.iptvreceiver.data.InvalidStreamSchemeException
 import io.github.antocanza.iptvreceiver.model.FailureReason
 import io.github.antocanza.iptvreceiver.playback.PlaybackRecoveryState
+import kotlinx.coroutines.delay
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenChange: (Boolean) -> Unit,
-    onGuide: (() -> Unit)? = null, title: String = "", leavePlayer: (() -> Unit)? = null) {
+    onGuide: (() -> Unit)? = null, title: String = "", leavePlayer: (() -> Unit)? = null,
+    preview: Boolean = false) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val activity = LocalActivity.current
     val tv = LocalTv.current
     val pip = if (tv) null else (activity as? MainActivity)?.pictureInPicture
     val inPip = pip?.presenting == true
-    if (tv && leavePlayer != null) BackHandler(onBack = leavePlayer)
+    if (tv && !preview && leavePlayer != null) BackHandler(onBack = leavePlayer)
     val player = model.player
     val recoveryState by model.recoveryState.collectAsStateWithLifecycle()
     val keepScreenOn by model.keepScreenOn.collectAsStateWithLifecycle()
@@ -143,7 +146,7 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
     val terminalFailure = !reconnecting && (failed || recoveryState == PlaybackRecoveryState.FAILED)
     Box(Modifier.fillMaxSize().background(colors.scrim)) {
         AndroidView(factory = { DisplayPlayerView(it).apply {
-            useController = !tv && !inPip
+            useController = !tv && !inPip && !preview
             this.player = player
             setEnableComposeSurfaceSyncWorkaround(true)
             setVideoDisplay(display)
@@ -156,6 +159,11 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
                 setShowSubtitleButton(false)
                 setShowNextButton(false)
                 setShowPreviousButton(false)
+                if (!model.isLive) {
+                    // Coalesce the touch buttons as well as PiP actions and remote keys.
+                    findViewById<View>(PlayerR.id.exo_rew_with_amount)?.setOnClickListener { model.skip(false) }
+                    findViewById<View>(PlayerR.id.exo_ffwd_with_amount)?.setOnClickListener { model.skip(true) }
+                }
                 styleController(colors)
                 findViewById<View>(PlayerR.id.exo_settings)?.visibility = View.GONE
                 setFullscreenButtonState(fullscreen)
@@ -166,8 +174,8 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
             it.setVideoDisplay(display)
             if (tv) return@AndroidView
             pip?.setSourceView(it)
-            it.useController = !inPip
-            if (inPip) it.hideController()
+            it.useController = !inPip && !preview
+            if (!it.useController) it.hideController()
             val controllerView = it
             it.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { controlsVisible = controllerView.isControllerFullyVisible })
             controlsVisible = it.isControllerFullyVisible
@@ -183,9 +191,13 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
             it.setFullscreenButtonClickListener(null)
             it.player = null
         })
-        if (tv) {
+        if (preview && !inPip && !tv) {
+            ActionIcon(R.drawable.ic_display, stringResource(R.string.full_screen),
+                Modifier.align(Alignment.BottomEnd).padding(6.dp).background(colors.scrim.copy(alpha = 0.75f),
+                    MaterialTheme.shapes.medium)) { onFullscreenChange(true) }
+        } else if (tv && !preview) {
             if (!terminalFailure) TvPlaybackControls(model, onGuide, title, leavePlayer)
-        } else if (!inPip) PlaybackTools(model, onGuide, controlsVisible, title = title, back = leavePlayer.takeIf { fullscreen },
+        } else if (!preview && !inPip) PlaybackTools(model, onGuide, controlsVisible, title = title, back = leavePlayer.takeIf { fullscreen },
             onPictureInPicture = pip?.takeIf { it.supported }?.let { { it.enter() } })
         if (terminalFailure) {
             if (!inPip) PlaybackFailure(Modifier.align(Alignment.Center), message = when {
@@ -198,7 +210,7 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
                 model.retry()
             }
         } else if (reconnecting || buffering) {
-            if (inPip) CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), strokeWidth = 3.dp)
+            if (inPip || preview) CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), strokeWidth = 3.dp)
             else PlaybackLoading(Modifier.align(Alignment.Center).offset {
                 IntOffset(0, if (!tv && controlsVisible) (-60).dp.roundToPx() else 0)
             }, reconnecting = reconnecting)
@@ -225,12 +237,23 @@ private fun PlayerView.styleController(colors: ColorScheme) {
 
 @Composable
 private fun PlaybackLoading(modifier: Modifier, reconnecting: Boolean) {
+    var slow by remember(reconnecting) { mutableStateOf(false) }
+    LaunchedEffect(reconnecting) {
+        if (!reconnecting) {
+            delay(10_000)
+            slow = true
+        }
+    }
     Surface(modifier.padding(horizontal = 16.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f)) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            Text(stringResource(if (reconnecting) R.string.player_reconnecting else R.string.player_buffering),
+            Text(stringResource(when {
+                reconnecting -> R.string.player_reconnecting
+                slow -> R.string.player_slow
+                else -> R.string.player_buffering
+            }),
                 style = MaterialTheme.typography.labelLarge)
         }
     }

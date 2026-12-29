@@ -23,7 +23,10 @@ class ParentalCatalogRepository(
     private val categories = ConcurrentHashMap<String, List<Category>>()
     private val items = ConcurrentHashMap<String, CatalogItem>()
     private val episodeParents = ConcurrentHashMap<String, CatalogItem>()
-    private val programmes = ConcurrentHashMap<String, List<Programme>>()
+    // Previewing the guide while scrolling should not retain an entire provider's schedules.
+    private val programmes = Collections.synchronizedMap(object : LinkedHashMap<String, List<Programme>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Programme>>?) = size > 12
+    })
     private val completeCatalogs = ConcurrentHashMap.newKeySet<String>()
     private val identities = Collections.synchronizedMap(WeakHashMap<ProviderConnection, String>())
     private val blockedCache = ConcurrentHashMap<String, Pair<Long, Set<String>>>()
@@ -65,29 +68,33 @@ class ParentalCatalogRepository(
         return loaded.filter { allowed(connection, it) }
     }
 
-    /** Older history has no category/adult metadata: resolve its identifiers against the provider first. */
-    suspend fun authorize(connection: ProviderConnection, item: CatalogItem): CatalogItem {
+    // History and favourites can both refer to entries outside the current category.
+    // Index each missing type once per login, even when some saved entries no longer exist.
+    private suspend fun ensureIndexed(connection: ProviderConnection, type: ContentType, ids: Collection<String>) {
         denyIfUnavailable()
-        val key = itemKey(connection, item)
-        if (items[key] == null && typeKey(connection, item.type) !in completeCatalogs) {
-            rawCategories(connection, item.type)
-            delegate.items(connection, item.type, null).forEach { items[itemKey(connection, it)] = it }
-            completeCatalogs.add(typeKey(connection, item.type))
+        val key = typeKey(connection, type)
+        if (key !in completeCatalogs && ids.any { items["$key:$it"] == null }) {
+            rawCategories(connection, type)
+            delegate.items(connection, type, null).forEach { items[itemKey(connection, it)] = it }
+            completeCatalogs.add(key)
         }
-        val canonical = items[key] ?: throw ProviderException(FailureReason.PARENTAL_BLOCKED)
-        if (!allowed(connection, canonical)) throw ProviderException(FailureReason.PARENTAL_BLOCKED)
-        return canonical
+    }
+
+    suspend fun authorize(connection: ProviderConnection, item: CatalogItem): CatalogItem {
+        ensureIndexed(connection, item.type, listOf(item.id))
+        return requireAllowed(connection, item)
+    }
+
+    internal suspend fun savedItems(connection: ProviderConnection, type: ContentType, ids: Set<String>): List<CatalogItem> {
+        ensureIndexed(connection, type, ids)
+        val key = typeKey(connection, type)
+        return ids.mapNotNull { id -> items["$key:$id"]?.takeIf { allowed(connection, it) } }
     }
 
     suspend fun visibleHistory(connection: ProviderConnection, entries: List<WatchHistoryEntry>): List<WatchHistoryEntry> {
         denyIfUnavailable()
-        // One request per represented type, even if many historical IDs are missing or removed.
         entries.map { it.target.item }.groupBy(CatalogItem::type).forEach { (type, group) ->
-            if (typeKey(connection, type) !in completeCatalogs && group.any { items[itemKey(connection, it)] == null }) {
-                rawCategories(connection, type)
-                delegate.items(connection, type, null).forEach { items[itemKey(connection, it)] = it }
-                completeCatalogs.add(typeKey(connection, type))
-            }
+            ensureIndexed(connection, type, group.map(CatalogItem::id))
         }
         return entries.filter { entry -> items[itemKey(connection, entry.target.item)]?.let { allowed(connection, it) } == true }
     }

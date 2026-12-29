@@ -179,7 +179,7 @@ internal fun PlaybackTools(model: PlaybackViewModel, onGuide: (() -> Unit)?, vis
             } }, confirmButton = { TextButton(onClick = { dialog = null }, modifier = Modifier.tvFocus()) {
                 Text(stringResource(R.string.dismiss))
             } })
-        "info" -> StreamInfo(player) { dialog = null }
+        "info" -> StreamInfo(model) { dialog = null }
     }
 }
 
@@ -252,7 +252,8 @@ private fun Choice(title: String, selected: Boolean, initial: Boolean = false, o
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun StreamInfo(player: Player, close: () -> Unit) {
+internal fun StreamInfo(model: PlaybackViewModel, close: () -> Unit) {
+    val player = model.player
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(player) { while (isActive) { delay(1000); tick++ } }
     // Read on the player's main thread, including renderer format changes within one adaptive group.
@@ -260,6 +261,10 @@ private fun StreamInfo(player: Player, close: () -> Unit) {
         val exo = player as? ExoPlayer
         Triple(exo?.videoFormat, exo?.audioFormat, player.currentTracks)
     }
+    val live = model.liveStats
+    val buffer = if (live != null) player.totalBufferedDuration else 0L
+    val offset = if (live != null) player.currentLiveOffset else -1L
+    val canGoLive = model.canGoLive()
     val unknown = stringResource(R.string.player_unknown)
     val locale = LocalConfiguration.current.locales[0]
     val resources = LocalResources.current
@@ -268,6 +273,16 @@ private fun StreamInfo(player: Player, close: () -> Unit) {
     fun rate(value: Int?) = value?.takeIf { it > 0 }?.let { "${it / 1000} kb/s" } ?: unknown
     AlertDialog(onDismissRequest = close, title = { Text(stringResource(R.string.player_info)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            live?.let { stats ->
+                SectionLabel(R.string.live_tv)
+                Info(R.string.live_format, stats.format)
+                Info(R.string.live_buffer, formatWatchTime(buffer))
+                if (offset >= 0) Info(R.string.live_delay, formatWatchTime(offset))
+                Info(R.string.live_gaps, stats.interruptions.toString())
+                Info(R.string.live_reconnects, stats.reconnects.toString())
+                Info(R.string.live_dropped, stats.droppedFrames.toString())
+                HorizontalDivider()
+            }
             SectionLabel(R.string.player_video)
             val video = snapshot.first
             Info(R.string.player_codec, video?.codecs ?: video?.sampleMimeType ?: unknown)
@@ -297,7 +312,11 @@ private fun StreamInfo(player: Player, close: () -> Unit) {
             HorizontalDivider()
             Info(R.string.player_duration, player.duration.takeIf { it > 0 }?.let { "${it / 60000}:${(it / 1000 % 60).toString().padStart(2, '0')}" } ?: unknown)
             Info(R.string.player_seekable, stringResource(if (player.isCurrentMediaItemSeekable) R.string.player_yes else R.string.player_no))
-            Text(stringResource(if (player.isCurrentMediaItemLive) R.string.live_tv else R.string.player_on_demand))
+            Text(stringResource(if (model.isLive) R.string.live_tv else R.string.player_on_demand))
+        }
+    }, dismissButton = {
+        if (canGoLive) TextButton(onClick = { model.goLive(); close() }, modifier = Modifier.tvFocus()) {
+            Text(stringResource(R.string.live_jump))
         }
     }, confirmButton = { TextButton(onClick = close, modifier = Modifier.tvFocus()) {
         Text(stringResource(R.string.dismiss))

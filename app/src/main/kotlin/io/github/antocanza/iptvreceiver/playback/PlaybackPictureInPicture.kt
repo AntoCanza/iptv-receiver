@@ -25,7 +25,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
-import androidx.media3.common.C
 import androidx.media3.common.Player
 import io.github.antocanza.iptvreceiver.R
 import io.github.antocanza.iptvreceiver.ui.PlaybackViewModel
@@ -73,11 +72,7 @@ class PlaybackPictureInPicture(private val activity: ComponentActivity) : Defaul
                             }
                         }
                         PAUSE -> current.pause()
-                        BACKWARD, FORWARD -> if (canSeek(current)) {
-                            val offset = if (intent.getIntExtra("command", -1) == BACKWARD) -10_000L else 10_000L
-                            val end = player.duration.takeIf { it != C.TIME_UNSET && it >= 0 } ?: Long.MAX_VALUE
-                            player.seekTo((player.currentPosition + offset).coerceIn(0, end))
-                        }
+                        BACKWARD, FORWARD -> current.skip(intent.getIntExtra("command", -1) == FORWARD)
                     }
                 }
             }
@@ -199,12 +194,12 @@ class PlaybackPictureInPicture(private val activity: ComponentActivity) : Defaul
             val bounds = Rect()
             if (sourceView?.getGlobalVisibleRect(bounds) == true && !bounds.isEmpty) builder.setSourceRectHint(bounds)
             val controls = mutableListOf<RemoteAction>()
-            if (canSeek(current)) controls += action(BACKWARD, android.R.drawable.ic_media_rew, R.string.player_pip_back)
+            if (current.canSkip) controls += action(BACKWARD, android.R.drawable.ic_media_rew, R.string.player_pip_back)
             controls += if (showPictureInPicturePause(player.playWhenReady, player.playbackState,
                     player.playerError != null, current.recoveryState.value))
                 action(PAUSE, android.R.drawable.ic_media_pause, R.string.player_pause)
             else action(PLAY, android.R.drawable.ic_media_play, R.string.play)
-            if (canSeek(current)) controls += action(FORWARD, android.R.drawable.ic_media_ff, R.string.player_pip_forward)
+            if (current.canSkip) controls += action(FORWARD, android.R.drawable.ic_media_ff, R.string.player_pip_forward)
             builder.setActions(controls.take(activity.maxNumPictureInPictureActions))
         } else builder.setActions(emptyList())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -212,9 +207,6 @@ class PlaybackPictureInPicture(private val activity: ComponentActivity) : Defaul
         }
         return builder.build()
     }
-
-    private fun canSeek(current: PlaybackViewModel): Boolean = !current.isLive &&
-        current.player.isCurrentMediaItemSeekable && current.player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
 
     private fun action(command: Int, icon: Int, label: Int): RemoteAction {
         val pending = actions.getOrPut(command) {

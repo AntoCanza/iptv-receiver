@@ -1,6 +1,6 @@
 # Implementation and validation roadmap
 
-Android 0.2.0 (versionCode 21), December 20, 2026. Checked items describe implemented behavior or the specific recorded verification, not compatibility with every device/provider. See the [user guide](USER_GUIDE.md) for current features and [verification](VERIFICATION.md) for evidence by version.
+Android 0.2.1 (versionCode 22), December 29, 2026. Checked items describe implemented behavior or the specific recorded verification, not compatibility with every device/provider. See the [user guide](USER_GUIDE.md) for current features and [verification](VERIFICATION.md) for evidence by version.
 
 ## Milestone 0 — Public foundation
 
@@ -49,6 +49,10 @@ A successful login/catalog request alone does not complete playback validation. 
 Live TV, Movies and Series roots support full-catalog search and all-content browsing through the parental-control repository. They stream large responses into mapped metadata and reuse each list while its screen exists. Individual categories retain category-scoped search. Results cover the current connection; multiple separate IPTV accounts/servers are not combined. Durable indexing and catalogs beyond the bounded transfer size remain future work.
 
 ## Milestone 3 — Playback continuity
+
+- [x] Account-scoped favourites for all three content types, a channel-only list, live preview and programme highlights.
+- [x] Live diagnostics, progress-aware recovery, conditional TS fallback and grouped ten-second seeks.
+- [ ] Verify these changes on Android hardware with touch, remote, live channels, movies and series across supported formats.
 
 - [x] Durable, account-scoped history: newest first, 180-day movie/episode and ten-day live retention, preserved during cache cleanup, with bounded paging.
 - [x] Save progress by provider/content/episode ID; never persist stream URLs.
@@ -137,4 +141,4 @@ media. Repeat the checks on other TVs and with a physical remote.
 
 ## Later product choices
 
-Password-protected parental controls with default adult blocking and settings reset are implemented; device and provider classification coverage remains part of release hardening. Direct-file downloads and visible picture-in-picture playback are implemented. Adaptive/offline-DRM downloads, live recording, favorites, multiple accounts, a simultaneous multi-channel EPG grid/XMLTV import, casting, M3U import, audio-only background playback and cloud sync remain later product choices. The existing channel guide and Xtream catch-up path still need broader provider and device coverage. Follow [the full validation plan](VALIDATION_PLAN.md) for the next real-service, accessibility and reliability pass.
+Password-protected parental controls with default adult blocking and settings reset are implemented; device and provider classification coverage remains part of release hardening. Direct-file downloads and visible picture-in-picture playback are implemented. Adaptive/offline-DRM downloads, live recording, multiple accounts, a simultaneous multi-channel EPG grid/XMLTV import, casting, M3U import, audio-only background playback and cloud sync remain later product choices. The existing channel guide and Xtream catch-up path still need broader provider and device coverage. Follow [the full validation plan](VALIDATION_PLAN.md) for the next real-service, accessibility and reliability pass.

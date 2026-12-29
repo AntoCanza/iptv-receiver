@@ -4,6 +4,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
+import java.net.SocketTimeoutException
+import javax.net.ssl.SSLHandshakeException
 
 class LiveManifestSessionTest {
     private val origin = "https://provider.example.test/live/demo/synthetic/42.m3u8"
@@ -37,6 +40,23 @@ class LiveManifestSessionTest {
         assertFalse(session.canRefresh(first))
         session.parsed(first, isMediaPlaylist = true)
         assertFalse(session.canRefresh(origin))
+    }
+
+    @Test fun `only the active direct redirect can be renewed on network failure or HTTP 509`() {
+        val session = LiveManifestSession(origin)
+        val timeout = IOException(SocketTimeoutException())
+        session.parsed(first, isMediaPlaylist = true)
+        assertTrue(session.shouldRenew(first, timeout, null))
+        assertTrue(session.shouldRenew(first, IOException(), 509))
+        assertFalse(session.shouldRenew(first, timeout, 403))
+        assertFalse(session.shouldRenew(first, SSLHandshakeException("TLS").initCause(timeout), null))
+        assertFalse(session.shouldRenew(first, InterruptedException().initCause(timeout), null))
+        assertFalse(session.shouldRenew(origin, timeout, null))
+        session.refreshed(fresh)
+        assertFalse(session.shouldRenew(first, timeout, null))
+        val master = LiveManifestSession(origin)
+        master.parsed(first, isMediaPlaylist = false)
+        assertFalse(master.shouldRenew(first, timeout, null))
     }
 
     @Test fun `diagnostics never expose credential or redirected session URLs`() {

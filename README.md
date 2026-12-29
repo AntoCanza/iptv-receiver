@@ -15,6 +15,8 @@ Bring your own provider account. The app does not include channels, media or a s
 - **Find something to watch.** Search channels, movies and series together from Home, or open a section to browse categories and filter by genre.
 - **Pick up where you left off.** Tap an unfinished movie or episode on Home to resume immediately. Open series details to choose a season or find the next unwatched episode.
 - **Watch offline.** Download supported movie/episode files, choose a local folder and manage saved media in Downloads. Completed downloads work without a provider login or internet connection.
+- **Preview Live TV.** Select a channel to see the video and up to four guide entries. Select it again to expand. Back keeps the same stream playing in the preview.
+- **Save favourites.** The Home star opens channels, movies and series for this account. The Live TV star opens saved channels only.
 - **Check the TV guide.** Browse schedules and replay past programmes when your provider offers catch-up.
 - **Adjust playback.** Use fullscreen, picture sizing and the audio/subtitle tracks supplied by the stream. Live TV reconnects after temporary interruptions.
 - **Keep dialogue and action closer in volume.** [Volume leveling](docs/USER_GUIDE.md#volume-leveling) lifts quiet speech and softens sudden loud effects. It is on by default for streaming and downloads. Turn it off in Settings to hear the original mix.
@@ -32,7 +34,7 @@ History and viewing progress stay on your device, separately for each provider a
 
 Install updates over your existing copy to keep local data; the signing certificate must match. The [latest release](https://github.com/AntoCanza/iptv-receiver/releases/latest) includes a checksum and its source commit.
 
-This Android development build covers phones, tablets and Android TV. Check the version on GitHub Releases before installing. The TV interface requires 0.2.0 or later. Google Play distribution remains planned. Selected playback flows have been checked on a Pixel 9 Pro XL. Broader compatibility is still being tested. See [verification](docs/VERIFICATION.md) and the [roadmap](docs/ROADMAP.md).
+Android 0.2.1 covers phones, tablets, Android TV and Google TV. Check the version on GitHub Releases before installing. The TV interface requires 0.2.0 or later. Google Play distribution remains planned. Selected playback flows have been checked on a Pixel 9 Pro XL. Broader compatibility is still being tested. See [verification](docs/VERIFICATION.md) and the [roadmap](docs/ROADMAP.md).
 
 **LG TV development** · The [webOS 4.x prototype](webos/README.md) packages as an IPK for Developer Mode. Automatic sign-in, live favourites, preview and full-screen live playback, movie details and series navigation have been checked on a physical LG. Sustained live playback and on-demand video still need further testing.
 

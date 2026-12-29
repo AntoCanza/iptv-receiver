@@ -6,6 +6,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.media3.common.Player
 import io.github.antocanza.iptvreceiver.data.PlaybackProgress
+import io.github.antocanza.iptvreceiver.model.*
 import io.github.antocanza.iptvreceiver.playback.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -84,6 +85,57 @@ class PlaybackProgressViewModelTest {
         } finally { store.clear() }
     }
 
+    @Test fun `rapid transport taps seek just once and backgrounding cancels a pending seek`() = runTest(dispatcher) {
+        val engine = ProgressEngine()
+        val model = PlaybackViewModel(engine, false)
+        repeat(5) { model.skip(true); advanceTimeBy(80) }
+        model.skip(false)
+        assertEquals(40_000L, model.seekPreview.value)
+        advanceTimeBy(249)
+        assertEquals(listOf("prepare"), engine.actions)
+        advanceTimeBy(1); runCurrent()
+        assertEquals(listOf("prepare", "seek:40000"), engine.actions)
+        assertNull(model.seekPreview.value)
+        model.skip(true)
+        model.onHostStopped(false)
+        advanceTimeBy(1_000)
+        assertNull(model.seekPreview.value)
+        assertEquals(40_000L, engine.position)
+    }
+
+    @Test fun `expansion reuses one preview and a blocked selection cannot replace it`() = runTest(dispatcher) {
+        val repository = object : CatalogRepository by FakeRepository() {
+            override fun stream(connection: ProviderConnection, item: CatalogItem, liveFormat: String): PlaybackSource {
+                if (item.isAdult) throw ProviderException(FailureReason.PARENTAL_BLOCKED)
+                return PlaybackSource("https://media.example.test/live", item.title, true)
+            }
+        }
+        val channel = CatalogItem("1", "News", ContentType.LIVE)
+        val session = Session(ProviderConnection("Test", "https://example.test", "viewer", "synthetic"),
+            Account("Active", null, listOf("m3u8", "ts")))
+        val engines = mutableListOf<ProgressEngine>()
+        val browser = LiveBrowserViewModel(repository, session) { _, _ ->
+            engines.lastOrNull()?.let { assertEquals("release", it.actions.last()) }
+            PlaybackViewModel(ProgressEngine().also { engines += it }, false)
+        }
+        browser.tune(channel)
+        val preview = browser.state.value.selection
+        assertFalse(browser.state.value.expanded)
+        browser.tune(channel)
+        assertTrue(browser.state.value.expanded)
+        browser.expand(false)
+        browser.tune(channel.copy(id = "2", isAdult = true))
+        assertEquals(FailureReason.PARENTAL_BLOCKED, browser.state.value.error)
+        assertSame(preview, browser.state.value.selection)
+        assertEquals(listOf("prepare"), engines.single().actions)
+        browser.tune(channel.copy(id = "3"))
+        assertEquals("3", browser.state.value.selection?.channel?.id)
+        browser.stop()
+        assertNull(browser.state.value.selection)
+        assertEquals(2, engines.size)
+        engines.forEach { assertEquals(listOf("prepare", "release"), it.actions) }
+    }
+
     private class ProgressEngine : PlaybackEngine {
         val listeners = mutableListOf<Player.Listener>()
         val actions = mutableListOf<String>()
@@ -96,6 +148,7 @@ class PlaybackProgressViewModelTest {
             when (method.name) {
                 "getCurrentPosition" -> position
                 "getDuration" -> duration
+                "isCurrentMediaItemSeekable", "isCommandAvailable", "getPlayWhenReady" -> true
                 "getPlaybackState" -> state
                 "seekTo" -> { position = args!![0] as Long; actions += "seek:$position"; null }
                 "addListener" -> { listeners += args!![0] as Player.Listener; null }

@@ -31,17 +31,21 @@ private class GuardedStreamDataSource(
     override fun open(dataSpec: DataSpec): Long {
         val request = liveManifestSession?.resolve(dataSpec.uri.toString())?.let { dataSpec.withUri(it.toUri()) } ?: dataSpec
         requireHttp(request.uri)
-        try { return delegate.open(request) }
-        catch (error: HttpDataSource.InvalidResponseCodeException) {
-            val session = liveManifestSession
-            if (error.responseCode != 509 || session == null || !session.canRefresh(request.uri.toString())) throw error
-            // Refresh an expired redirected playlist before already-buffered media runs out.
-            try { delegate.close() } catch (_: IOException) { /* Open a fresh manifest connection. */ }
+        val session = liveManifestSession ?: return delegate.open(request)
+        return try {
+            val length = delegate.open(request)
+            delegate.uri?.let { session.refreshed(it.toString()) }
+            length
+        } catch (error: IOException) {
+            val code = (error as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+            if (!session.shouldRenew(request.uri.toString(), error, code)) throw error
+            // Retry in this loader only, without clearing the decoder or buffered samples.
+            try { delegate.close() } catch (_: IOException) { /* Reopen below. */ }
             val refreshed = dataSpec.withUri(session.originUrl.toUri())
             requireHttp(refreshed.uri)
             val length = delegate.open(refreshed)
             delegate.uri?.let { session.refreshed(it.toString()) }
-            return length
+            length
         }
     }
     private fun requireHttp(uri: Uri) {

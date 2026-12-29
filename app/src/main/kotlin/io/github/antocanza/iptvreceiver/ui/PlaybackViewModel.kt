@@ -3,6 +3,7 @@ package io.github.antocanza.iptvreceiver.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import io.github.antocanza.iptvreceiver.data.PlaybackProgress
 import io.github.antocanza.iptvreceiver.playback.PlaybackEngine
 import kotlinx.coroutines.Job
@@ -21,6 +22,7 @@ class PlaybackViewModel(private val engine: PlaybackEngine, landscape: Boolean, 
     val player get() = engine.player
     val isLive get() = engine.isLive
     val recoveryState get() = engine.recoveryState
+    val liveStats get() = engine.liveStats
     val keepScreenOn get() = engine.keepScreenOn
     private var lastLandscape = landscape
     private val mutableFullscreen = MutableStateFlow(landscape)
@@ -29,6 +31,10 @@ class PlaybackViewModel(private val engine: PlaybackEngine, landscape: Boolean, 
     val display = mutableDisplay.asStateFlow()
 
     private var started = false
+    private var released = false
+    private var skipJob: Job? = null
+    private val pendingPosition = MutableStateFlow<Long?>(null)
+    val seekPreview = pendingPosition.asStateFlow()
     private var progressJob: Job? = null
     private var lastProgress: PlaybackProgress? = null
     private val listener = object : Player.Listener {
@@ -72,14 +78,66 @@ class PlaybackViewModel(private val engine: PlaybackEngine, landscape: Boolean, 
         if (!changingConfigurations) pause()
     }
 
-    fun pause() { saveProgress(); engine.pause() }
+    val canSkip: Boolean get() = !released && !isLive && player.isCurrentMediaItemSeekable &&
+        player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
 
-    fun retry() = engine.prepareAndPlay()
+    // Repeated remote keys and touch transport buttons should not restart a download for every tap.
+    fun skip(forward: Boolean) {
+        if (!canSkip) return
+        pendingPosition.value = skipPosition(pendingPosition.value ?: player.currentPosition, player.duration, forward)
+        skipJob?.cancel()
+        skipJob = viewModelScope.launch {
+            delay(250)
+            val target = pendingPosition.value ?: return@launch
+            pendingPosition.value = null
+            if (canSkip) player.seekTo(target)
+        }
+    }
+
+    fun canGoLive(): Boolean {
+        if (!isLive || !player.isCurrentMediaItemLive || !player.isCurrentMediaItemSeekable ||
+            !player.isCommandAvailable(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)) return false
+        val timeline = player.currentTimeline
+        if (timeline.isEmpty) return false
+        val target = timeline.getWindow(player.currentMediaItemIndex, Timeline.Window()).defaultPositionMs
+        return target > player.currentPosition + 1_500
+    }
+
+    fun goLive() {
+        if (canGoLive()) {
+            player.seekToDefaultPosition()
+            player.play()
+        }
+    }
+
+    private fun cancelSkip() {
+        skipJob?.cancel()
+        pendingPosition.value = null
+    }
+
+    fun pause() {
+        if (released) return
+        cancelSkip()
+        saveProgress()
+        engine.pause()
+    }
+
+    fun retry() {
+        cancelSkip()
+        engine.prepareAndPlay()
+    }
 
     override fun onCleared() {
+        released = true
+        cancelSkip()
         saveProgress()
         progressJob?.cancel()
         if (onProgress != null) player.removeListener(listener)
         engine.release()
     }
+}
+
+internal fun skipPosition(position: Long, duration: Long, forward: Boolean): Long {
+    val end = duration.takeIf { it >= 0 } ?: Long.MAX_VALUE
+    return (position + if (forward) 10_000L else -10_000L).coerceIn(0L, end)
 }

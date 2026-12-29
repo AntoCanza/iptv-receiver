@@ -243,4 +243,19 @@
   <string name="connecting">A ligar…</string>
   <string name="previous_titles">Títulos anteriores</string>
   <string name="next_titles">Títulos seguintes</string>
+  <string name="favourites">Favoritos</string>
+  <string name="add_favourite">Adicionar aos favoritos</string>
+  <string name="remove_favourite">Remover dos favoritos</string>
+  <string name="no_favourites">Sem favoritos</string>
+  <string name="favourite_help">Selecione a estrela de um título.</string>
+  <string name="live_buffer">Buffer</string>
+  <string name="live_delay">Atraso</string>
+  <string name="live_gaps">Paragens</string>
+  <string name="live_reconnects">Reconexões</string>
+  <string name="live_dropped">Quadros perdidos</string>
+  <string name="live_jump">Voltar ao direto</string>
+  <string name="live_format">Transmissão</string>
+  <string name="full_screen">Ecrã inteiro</string>
+  <string name="stop_playback">Parar reprodução</string>
+  <string name="player_slow">O carregamento está a demorar mais do que o habitual…</string>
 </resources>

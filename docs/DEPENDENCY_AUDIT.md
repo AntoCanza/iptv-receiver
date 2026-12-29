@@ -1,5 +1,9 @@
 # Dependency audit and stable upgrades
 
+## Android 0.2.1 — December 29, 2026
+
+Live previews reuse Compose, lifecycle, navigation and Media3. Favourites use Android preferences and the platform JSON array. This update adds no library. It removes the unused direct `ui-tooling` and `ui-tooling-preview` dependencies and their catalog aliases. The checked-in inventory records the earlier audit below.
+
 ## Fresh check and native-code review — October 28, 2026
 
 Re-exported all 438 scoped entries and checked the 212 unique resolved artifacts against official Google Maven/Maven Central metadata. All 14 directly managed version families in the table below still match their latest stable release; all 212 metadata checks succeeded. Gradle remains 9.8.2. Sharp remains 0.35.5 according to its npm registry metadata, and all five workflow Actions match their listed releases, including download-artifact v8.0.2. No dependency update is required by this check; it does not establish that every transitive artifact should be independently forced to its newest version. The checked-in resolved inventory is unchanged.

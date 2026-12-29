@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -37,7 +38,8 @@ import java.util.Locale
 @Composable
 internal fun CatalogScreen(state: CatalogState, type: ContentType, retry: () -> Unit,
     queryChanged: (String) -> Unit, showAll: (Boolean) -> Unit, retryItems: () -> Unit,
-    openCategory: (String) -> Unit, openItem: (CatalogItem) -> Unit) {
+    openCategory: (String) -> Unit, openItem: (CatalogItem) -> Unit,
+    playingId: String? = null, highlight: ((CatalogItem?) -> Unit)? = null, parent: (() -> Unit)? = null) {
     val query = state.query.trim()
     // Typing at the root searches across titles. Switching to Categories keeps that same search.
     var searchCategories by rememberSaveable { mutableStateOf(false) }
@@ -137,11 +139,13 @@ internal fun CatalogScreen(state: CatalogState, type: ContentType, retry: () -> 
         // more columns and still have a predictable vertical neighbour for every remote press.
         val rows = categories.isNotEmpty() || type == ContentType.LIVE || shortWindow || largeText
         val columns = when {
+            playingId != null -> 1
+            highlight != null -> 2
             rows -> if (largeText || shortWindow) 2 else 3
             density.fontScale > 1.15f -> 5
             else -> 6
         }
-        TvCatalogGrid(gridState, columns, categories.size + titles.size,
+        TvCatalogGrid(gridState, columns, categories.size + titles.size, allowSideExit = playingId != null, parent = parent,
             keyAt = { index ->
                 if (index < categories.size) "category:${categories[index].id}"
                 else "item:${titles[index - categories.size].id}"
@@ -162,10 +166,12 @@ internal fun CatalogScreen(state: CatalogState, type: ContentType, retry: () -> 
             }) { index, modifier, visible ->
             if (index < categories.size) {
                 val category = categories[index]
-                CategoryCard(category, modifier) { openCategory(category.id) }
+                CategoryCard(category, modifier.onFocusChanged { if (it.isFocused) highlight?.invoke(null) }) { openCategory(category.id) }
             } else {
                 val item = titles[index - categories.size]
-                CatalogCard(item, rows, visible, modifier) { openItem(item) }
+                CatalogCard(item, rows, visible, modifier.onFocusChanged {
+                    if (it.isFocused) highlight?.invoke(item)
+                }, playing = item.id == playingId) { openItem(item) }
             }
         }
         return
@@ -216,7 +222,8 @@ internal fun CatalogScreen(state: CatalogState, type: ContentType, retry: () -> 
                     refinements()
                 }
                 items(titles, key = { "item:${it.id}" }, contentType = { "title" }) { item ->
-                    CatalogCard(item, rows, visible = "item:${item.id}" in visibleKeys) { finishSearch(); openItem(item) }
+                    CatalogCard(item, rows, visible = "item:${item.id}" in visibleKeys,
+                        playing = item.id == playingId) { finishSearch(); openItem(item) }
                 }
                 if (empty) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { emptyContent() }
             }
@@ -278,19 +285,25 @@ private fun CategoryCard(category: Category, modifier: Modifier = Modifier, open
 }
 
 @Composable
-private fun CatalogCard(item: CatalogItem, row: Boolean, visible: Boolean, modifier: Modifier = Modifier, open: () -> Unit) {
+internal fun CatalogCard(item: CatalogItem, row: Boolean, visible: Boolean, modifier: Modifier = Modifier,
+    playing: Boolean = false, showType: Boolean = false, open: () -> Unit) {
     val title = item.title.ifBlank { stringResource(R.string.untitled) }
     Card(onClick = open, modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        shape = MaterialTheme.shapes.medium, colors = CardDefaults.cardColors(containerColor =
+            if (playing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)) {
         if (row) Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             val live = item.type == ContentType.LIVE
             CatalogArtwork(item, Modifier.width(if (live) 76.dp else 54.dp).clip(MaterialTheme.shapes.small), visible)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (showType) Text(item.type.label(), style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary)
                 Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 if (!live) MetadataSummary(item.metadata, compact = true)
             }
-            Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.secondary)
+            if (playing) Icon(painterResource(R.drawable.ic_live_tv), stringResource(R.string.live_tv),
+                Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+            else Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.secondary)
         } else {
             CatalogArtwork(item, visible = visible)
             Text(title, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall,

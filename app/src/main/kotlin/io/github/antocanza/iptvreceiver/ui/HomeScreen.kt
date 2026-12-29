@@ -64,10 +64,10 @@ internal fun ReceiverBrand(modifier: Modifier = Modifier) {
 @Composable
 internal fun HomeScreen(connectionName: String, history: HistoryState, browse: (ContentType) -> Unit,
     search: () -> Unit, settings: () -> Unit, guide: () -> Unit, openHistory: () -> Unit, downloads: () -> Unit,
-    resume: (WatchTarget) -> Unit) {
+    favourites: () -> Unit, resume: (WatchTarget) -> Unit) {
     val recent = remember(history) { continueWatching(history) }
     if (LocalTv.current) {
-        TvHome(connectionName, recent, browse, search, settings, guide, openHistory, downloads, resume)
+        TvHome(connectionName, recent, browse, search, settings, guide, openHistory, downloads, favourites, resume)
         return
     }
     val colors = MaterialTheme.colorScheme
@@ -97,6 +97,7 @@ internal fun HomeScreen(connectionName: String, history: HistoryState, browse: (
                     Text(connectionName, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                ActionIcon(R.drawable.ic_star, stringResource(R.string.favourites), onClick = favourites)
                 if (tablet) {
                     FilledTonalButton(onClick = search, modifier = Modifier.heightIn(min = 48.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.surfaceContainerHighest,
@@ -199,7 +200,7 @@ internal fun HomeScreen(connectionName: String, history: HistoryState, browse: (
 @Composable
 private fun TvHome(connectionName: String, recent: List<WatchHistoryEntry>, browse: (ContentType) -> Unit,
     search: () -> Unit, settings: () -> Unit, guide: () -> Unit, history: () -> Unit, downloads: () -> Unit,
-    resume: (WatchTarget) -> Unit) {
+    favourites: () -> Unit, resume: (WatchTarget) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val first = ContentType.LIVE.name
     var last by rememberSaveable { mutableStateOf(first) }
@@ -220,6 +221,10 @@ private fun TvHome(connectionName: String, recent: List<WatchHistoryEntry>, brow
                     Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
                     Text(connectionName, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                ActionIcon(R.drawable.ic_star, stringResource(R.string.favourites), Modifier.tvInitialFocus(target == "favourites")) {
+                    last = "favourites"
+                    favourites()
                 }
                 FilledTonalButton(onClick = { last = "search"; search() }, shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.tvFocus().tvInitialFocus(target == "search").heightIn(min = 48.dp)) {
