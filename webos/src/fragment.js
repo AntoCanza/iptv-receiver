@@ -1,7 +1,7 @@
 /* Feed large transport-stream segments to hls.js while they arrive. webOS
  * 4 exposes a streaming Fetch reader without AbortController, so the stock
  * Fetch loader is unavailable here. Keep normal XHR for all other requests. */
-window.receiverFragment = function (estimateBitrate) {
+window.receiverFragment = function (estimateBitrate, mediaRange) {
     'use strict';
     var retrySequence;
     return function FragmentLoader(config) {
@@ -30,10 +30,13 @@ window.receiverFragment = function (estimateBitrate) {
             var options = { method: 'GET', mode: 'cors', credentials: 'omit', headers: context.headers };
             var controller = window.AbortController && new window.AbortController();
             if (controller) { options.signal = controller.signal; }
-            // Batch roughly half a second of complete TS packets. A fixed
-            // 752 KiB batch would delay a 2 Mb/s SD stream by three seconds.
-            var packets = Math.ceil(estimateBitrate() / (16 * 188)) || 4096;
-            var size = 188 * Math.max(512, Math.min(4096, packets)), chunk, offset = 0;
+            // Small batches feed a nearly empty decoder sooner. With ample
+            // headroom, reduce worker messages and SourceBuffer appends.
+            var ready = mediaRange();
+            var seconds = !ready || ready.ahead < 6 ? 0.25 : ready.ahead < 20 ? 0.5 : 1.5;
+            // The first batch must also carry the track headers and a keyframe.
+            var packets = Math.ceil(estimateBitrate() * seconds / (8 * 188)) || 2048;
+            var size = 188 * Math.max(256, Math.min(4096, packets)), chunk, offset = 0;
             loader.context = context;
             stats.loading.start = performance.now();
 
@@ -72,9 +75,10 @@ window.receiverFragment = function (estimateBitrate) {
             function error() {
                 if (ended) { return; }
                 var code = response && !response.ok ? response.status : 0;
-                // A transport failure may be specific to the streaming reader.
-                // Let the next normal hls.js retry use the standard loader.
-                if (!code && !stats.loaded) { config.fLoader = undefined; }
+                // Retry a failed read as one complete segment. A transient
+                // network failure must not disable progressive loading for
+                // the rest of the channel.
+                if (!code || appended) { retrySequence = frag.sn; }
                 cancel();
                 callbacks.onError({ code: code, text: 'Segment unavailable' }, context, response || null, stats);
             }
@@ -120,7 +124,7 @@ window.receiverFragment = function (estimateBitrate) {
                         i += len;
                         if (offset === size) { flush(); }
                     }
-                    if (stats.loaded - watermark >= 64 * 1024) {
+                    if (stats.loaded - watermark >= Math.min(size, 64 * 1024)) {
                         watermark = stats.loaded;
                         lastProgress = performance.now();
                     }
@@ -138,6 +142,7 @@ window.receiverFragment = function (estimateBitrate) {
                 // request. The branch above discards its body before the first read.
                 response = result;
                 if (result.ok && (!result.body || !result.body.getReader)) {
+                    config.fLoader = undefined;
                     error();
                     return;
                 }

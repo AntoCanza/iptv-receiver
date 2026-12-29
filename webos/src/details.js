@@ -15,6 +15,7 @@ window.receiverDetails = (function (ui, player) {
         var about = !series || !seasons.length;
         var latest = library.latest(item);
         var notice = '';
+        var episodeRows, episodeName, playLabel, restartButton, watched;
         if (latest && series) {
             seasons.forEach(function (season, i) {
                 season.episodes.forEach(function (episode, j) {
@@ -55,19 +56,39 @@ window.receiverDetails = (function (ui, player) {
             });
         }
 
+        function updateActions() {
+            var ep = current();
+            var point = library.record(item, ep);
+            var position = point && point.position;
+            if (ep) { ui.text(episodeName, seasonName(seasons[seasonIndex]) + '   ·   ' + episodeTitle(ep)); }
+            ui.text(playLabel, position ? ui.format('watch_resume_at', player.clock(position)) : t('play'));
+            restartButton.hidden = !position;
+            watched.classList.toggle('selected', !!(point && point.watched));
+            watched.title = t(point && point.watched ? 'watch_mark_unwatched' : 'watch_mark_watched');
+            watched.setAttribute('aria-label', watched.title);
+        }
+
         function actionKeys(code, focus) {
             if (focus.indexOf('episode-') === 0) {
                 if (code === 37) { ui.select('play'); return true; }
                 var jump = ui.step(code, pageSize);
                 if (jump) {
                     if (selected === 0 && jump === -1) { ui.select('season'); return true; }
-                    selected = Math.max(0, Math.min(episodes().length - 1, selected + jump));
-                    render('episode-' + selected);
+                    var next = Math.max(0, Math.min(episodes().length - 1, selected + jump));
+                    if (next === selected) { return true; }
+                    episodeRows[selected].classList.remove('active');
+                    selected = next;
+                    if (episodeRows[next]) {
+                        episodeRows[next].classList.add('active');
+                        updateActions();
+                        ui.select('episode-' + selected);
+                    } else { render('episode-' + selected); }
                     return true;
                 }
                 if (code === 39) { return true; }
             }
             if (code === 39 && (focus === 'play' || focus === 'restart')) {
+                if (focus === 'play' && ui.focusIfPresent('restart')) { return true; }
                 ui.select(about ? 'text' : 'episode-' + selected);
                 return true;
             }
@@ -86,23 +107,22 @@ window.receiverDetails = (function (ui, player) {
 
         function overview(left) {
             var ep = current();
-            var point = library.record(item, ep);
             var poster = ui.picture(left, detail.poster || detail.backdrop, item.kind, 'detail-art');
             if (!detail.poster && detail.backdrop) { poster.classList.add('landscape'); }
             add(left, 'h1', 'line2', detail.title || t('untitled')).dir = 'auto';
             add(left, 'p', 'meta line2', summary(detail));
-            if (ep) { add(left, 'p', 'episode-name truncate', seasonName(seasons[seasonIndex]) + '   ·   ' + episodeTitle(ep)).dir = 'auto'; }
+            if (ep) {
+                episodeName = add(left, 'p', 'episode-name truncate');
+                episodeName.dir = 'auto';
+            }
             if (notice) { add(left, 'p', 'warn line2', t(notice)); }
             var bottom = add(left, 'div', 'bottom-actions');
             var canStart = !series || ep;
             if (canStart) {
-                var label = point && point.position ? ui.format('watch_resume_at', player.clock(point.position)) : t('play');
                 var playButton = button(bottom, 'play', '', function () { play(false, 'play'); }, 'action primary');
                 ui.icon(playButton, 'play');
-                add(playButton, 'span', 'truncate', label);
-                if (point && point.position) {
-                    button(bottom, 'restart', t('restart_action'), function () { play(true, 'play'); }, 'action');
-                }
+                playLabel = add(playButton, 'span', 'truncate');
+                restartButton = button(bottom, 'restart', t('restart_action'), function () { play(true, 'play'); }, 'action');
             }
             var controls = add(left, 'div', 'secondary-actions');
             var starred = library.starred(item);
@@ -113,14 +133,12 @@ window.receiverDetails = (function (ui, player) {
             ui.icon(star, 'star');
             add(star, 'span', 'truncate', t(starred ? 'unstar' : 'star'));
             if (canStart) {
-                var markLabel = t(point && point.watched ? 'watch_mark_unwatched' : 'watch_mark_watched');
-                var toggle = button(controls, 'watched', '', function () {
-                    if (!library.mark(item, ep)) { notice = 'watch_progress_error'; }
+                watched = button(controls, 'watched', '', function () {
+                    if (!library.mark(item, current())) { notice = 'watch_progress_error'; }
                     render('watched');
-                }, 'round' + (point && point.watched ? ' selected' : ''));
-                toggle.setAttribute('aria-label', markLabel);
-                toggle.title = markLabel;
-                ui.icon(toggle, 'check_circle');
+                }, 'round');
+                ui.icon(watched, 'check_circle');
+                updateActions();
             }
         }
 
@@ -149,7 +167,8 @@ window.receiverDetails = (function (ui, player) {
             add(picker, 'span', 'truncate', seasonName(group)).dir = 'auto';
             ui.icon(picker, 'expand_more');
             add(bar, 'span', 'helper', ui.format('season_episode_count', episodes().length));
-            var top = Math.max(0, Math.min(episodes().length - pageSize, selected - 2));
+            episodeRows = Object.create(null);
+            var top = Math.floor(selected / pageSize) * pageSize;
             episodes().slice(top, top + pageSize).forEach(function (ep, index) {
                 var i = top + index;
                 var point = library.record(item, ep);
@@ -157,6 +176,7 @@ window.receiverDetails = (function (ui, player) {
                     selected = i;
                     play(false, 'episode-' + i);
                 }, 'episode' + (selected === i ? ' active' : ''));
+                episodeRows[i] = node;
                 ui.picture(node, ep.poster || detail.poster, 'series', 'still');
                 var info = add(node, 'span', 'episode-info');
                 add(info, 'span', 'truncate', episodeTitle(ep)).dir = 'auto';

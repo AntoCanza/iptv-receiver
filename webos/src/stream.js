@@ -35,7 +35,8 @@ window.receiverStream = (function () {
     function create(video, source, report) {
         var attempt, monitor, retry;
         var budget = { bytes: 56 * 1024 * 1024 };
-        var closed = false, fallback = false, resetAtStartup = false, format = '';
+        var closed = false, fallback = false, preferTS = false;
+        var resetAtStartup = false, format = '';
         var phase = '', started = false;
         var lastPosition, lastMove, stable, pending = false, decodedAt = 0;
         var bufferedSince = 0, lastFrames = null;
@@ -134,7 +135,7 @@ window.receiverStream = (function () {
         }
         function allowed() {
             if (closed || document.hidden) { return false; }
-            try { return !!source(); } catch (ignored) { return false; }
+            try { return !!source(preferTS); } catch (ignored) { return false; }
         }
         function interrupt() {
             // Count distinct interruptions with actual playback between them.
@@ -170,6 +171,12 @@ window.receiverStream = (function () {
                 var ready = mediaRange();
                 var blocked = stuckDecoder(ready);
                 if (kind === 'decoder' && !blocked) { retries--; return; }
+                if (blocked && attempt.engine && (kind === 'decoder' || kind === 'stall')) {
+                    // Reopening the same playlist can replay the decoder
+                    // freeze. Prefer raw TS for this channel when offered.
+                    preferTS = fallback = true;
+                    if (!attempt.moved) { resetAtStartup = true; }
+                }
                 if ((kind === 'network' || kind === 'stall') && !blocked &&
                         attempt.engine && attempt.hasLevel && attempt.moved && !video.error &&
                         (!attempt.soft || (ready && ready.ahead > 1))) {
@@ -213,7 +220,7 @@ window.receiverStream = (function () {
                 }
             };
             var address;
-            try { address = source(); } catch (ignored) { fail(); return; }
+            try { address = source(preferTS); } catch (ignored) { fail(); return; }
             if (!address || document.hidden) { fail(); return; }
             var playlist = /\.m3u8$/i.test(address);
             flowing = false;
@@ -238,7 +245,7 @@ window.receiverStream = (function () {
                 if (ticket.closed || !video.error) { return; }
                 if (attempt.engine) { recover('native'); }
                 else if (video.error.code === 2) { recover('network'); }
-                else { fail(); }
+                else { fail(video.error.code === 3 ? 'playback_decoding_failed' : 'playback_failed'); }
             };
             change(started || retries ? 'reconnecting' : 'loading');
             function tune(attachHls) {
@@ -267,10 +274,12 @@ window.receiverStream = (function () {
         function stuckDecoder(ready) {
             // A slow download may leave the clock stopped long before any
             // replacement video arrives. Start the decoder timer only once
-            // there is playable data, and reset it while frames are decoding.
+            // there is playable data. After an underflow, webOS can still
+            // be refilling a growing queue for several seconds.
             var time = now();
             if (!decodedAt || time < attempt.skipUntil || video.paused || video.ended ||
-                    !ready || ready.ahead < 3) {
+                    !ready || ready.ahead < 3 ||
+                    (ready.ahead < 12 && lastAppend && time - lastAppend < 4000)) {
                 bufferedSince = 0;
                 return false;
             }
@@ -359,7 +368,10 @@ window.receiverStream = (function () {
                 recover('timeline');
                 return;
             }
-            var timeout = attempt.moved ? Math.max(10000, Math.min(22000, attempt.baseTarget * 1200)) : 15500;
+            var timeout = 15500;
+            if (attempt.moved && attempt.engine) {
+                timeout = Math.max(10000, Math.min(22000, attempt.baseTarget * 1200));
+            }
             // A partial segment may already be decoding at the deadline.
             // Allow up to eight extra seconds only while new video arrives.
             if (lastAppend && time - lastAppend < 3500 && time - lastMove < timeout + 8000) { return; }

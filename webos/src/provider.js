@@ -230,10 +230,11 @@ window.receiverProvider = (function () {
             '/' + id + '.' + ext;
     }
 
-    function live(data, info, access, channel) {
+    function live(data, info, access, channel, preferTS) {
         check(info, access, channel);
         if (channel.kind !== 'live') { throw failure('err_access_denied'); }
-        return streamUrl(data, 'live', channel.id, info.formats.indexOf('m3u8') !== -1 ? 'm3u8' : 'ts');
+        var useTS = info.formats.indexOf('m3u8') < 0 || (preferTS && info.formats.indexOf('ts') >= 0);
+        return streamUrl(data, 'live', channel.id, useTS ? 'ts' : 'm3u8');
     }
 
     function cancel() {

@@ -22,7 +22,7 @@ window.receiverLive = (function (ui, player, provider) {
         var pageSize = groups ? 8 : 7;
         var opened = null, loading = false, problem = '';
         var positions = Object.create(null);
-        var guide = options.guide, schedule = null, guideError = false, guideTimer, ticket = 0, alive = true;
+        var guide = options.guide, schedule = null, fetching, guideTimer, ticket = 0, alive = true;
         var visible, playing, side, heroTitle, previewTitle, previewAction, star, starLabel;
 
         function channel() { return channels.rows[channels.index]; }
@@ -31,8 +31,7 @@ window.receiverLive = (function (ui, player, provider) {
             ticket++;
             clearTimeout(guideTimer);
             provider.cancel();
-            schedule = null;
-            guideError = false;
+            fetching = null;
             if (loading) { loading = false; opened = null; }
         }
         function dispose() {
@@ -46,29 +45,34 @@ window.receiverLive = (function (ui, player, provider) {
             var date = new Date(value);
             return ('0' + date.getHours()).slice(-2) + ':' + ('0' + date.getMinutes()).slice(-2);
         }
+        // While browsing Live TV the guide belongs to the stream on screen.
+        // The separate TV Guide mode follows the highlighted channel instead.
+        function guideItem() {
+            return (guide && active === channels && channel()) || player.current();
+        }
+
         function showSelection(samePage) {
-            var loadGuide = guide && active === channels;
-            if (loadGuide) { cancel(); }
             if (!samePage) { render(); }
-            else if (loadGuide) { refresh(); }
+            else if (guide && active === channels) { refresh(); }
             else { updateSelection(); }
-            if (!loadGuide) { return; }
-            var id = ticket, item = channel();
-            if (!item) { return; }
+        }
+
+        function loadGuide(item) {
+            var id = ticket;
             guideTimer = setTimeout(function () {
-                if (!valid(id)) { return; }
+                if (!valid(id) || player.full() || guideItem() !== item) { return; }
+                fetching = item;
+                function finish(entries, error) {
+                    if (!valid(id) || fetching !== item) { return; }
+                    fetching = null;
+                    if (error && error.reason === 'err_expired_account') { host.expired(); return; }
+                    schedule = { id: item.id, rows: entries.slice(0, 12), failed: !!error,
+                        expires: Date.now() + (error ? 60000 : entries.length ? 300000 : 120000) };
+                    if (!player.full() && guideItem() === item) { refresh(); }
+                }
                 Promise.resolve().then(function () {
                     return provider.guide(session.connection, session.account, access, item);
-                }).then(function (entries) {
-                    if (!valid(id)) { return; }
-                    schedule = entries;
-                    refresh();
-                }).catch(function (error) {
-                    if (!valid(id)) { return; }
-                    if (error.reason === 'err_expired_account') { host.expired(); return; }
-                    guideError = true;
-                    refresh();
-                });
+                }).then(function (entries) { finish(entries); }, function (error) { finish([], error); });
             }, 350);
         }
 
@@ -249,21 +253,44 @@ window.receiverLive = (function (ui, player, provider) {
             if (!groups) { list.count = add(section, 'div', 'count'); }
         }
 
-        function drawGuide(preview, current) {
+        function drawGuide(preview, current, item) {
             var epg = add(preview, 'div', 'epg' + (current ? ' compact' : ''));
-            add(epg, 'h2', 'truncate', channel().title || t('untitled')).dir = 'auto';
-            if (guideError || !schedule || !schedule.length) {
-                add(epg, 'p', 'helper', t(guideError ? 'err_unreachable' : !schedule ? 'connecting' : 'guide_empty'));
-                return;
+            if (!current || item.id !== current.id) {
+                add(epg, 'h2', 'truncate', item.title || t('untitled')).dir = 'auto';
             }
-            schedule.slice(0, current ? 2 : 8).forEach(function (entry) {
-                var row = add(epg, 'div', 'programme');
-                add(row, 'span', '', time(entry.start) + ' – ' + time(entry.end));
-                add(row, 'strong', 'truncate', entry.title).dir = 'auto';
+            var now = Date.now();
+            var data = schedule && schedule.id === item.id ? schedule : null;
+            var rows = data ? data.rows.filter(function (entry) { return entry.end > now; }) : [];
+            if (!rows.length) {
+                add(epg, 'p', 'helper', t(!data ? 'waiting' : data.failed ? 'err_unreachable' : 'guide_empty'));
+            }
+            // Overlapping listings can survive a schedule correction.
+            // Use the most recently started programme as the current one.
+            while (rows[1] && rows[1].start <= now) { rows.shift(); }
+            var first = rows[0], next = rows[1];
+            var onAir = first && first.start <= now;
+            var limit = current ? (groups ? 4 : 3) : 8;
+            if (current && item.id !== current.id) { limit--; }
+            rows.slice(0, limit).forEach(function (entry) {
+                var playingNow = entry === first && onAir;
+                var row = add(epg, 'div', 'programme' + (playingNow ? ' on-air' : ''));
+                var slot = add(row, 'span', 'slot', time(entry.start) + ' – ' + time(entry.end));
+                if (playingNow) { add(slot, 'b', 'on-air-label', t('guide_now')); }
+                add(row, 'strong', playingNow ? 'line2' : 'truncate', entry.title).dir = 'auto';
             });
+
+            if (loading || fetching) { return; }
+            if (!data || now >= data.expires) { loadGuide(item); return; }
+            var update = data.expires;
+            if (first) { update = Math.min(update, first.start > now ? first.start : first.end); }
+            if (next && next.start > now) { update = Math.min(update, next.start); }
+            guideTimer = setTimeout(refresh, Math.max(1000, update - now + 100));
         }
 
         function drawSide(current) {
+            clearTimeout(guideTimer);
+            var target = guideItem();
+            if (fetching && fetching !== target) { cancel(); }
             side.textContent = '';
             heroTitle = previewTitle = previewAction = null;
             if (groups && !opened && !current) {
@@ -283,15 +310,14 @@ window.receiverLive = (function (ui, player, provider) {
                 return;
             }
             side.className = 'preview';
-            var showGuide = guide && active === channels && channel();
-            if (current || !showGuide) {
+            if (current || !target) {
                 var placeholder = add(side, 'div', 'placeholder');
                 if (!current) { ui.icon(placeholder, 'receiver', 'mark'); }
-                previewTitle = add(side, 'h2', 'line2');
+                previewTitle = add(side, 'h2', current ? 'truncate' : 'line2');
                 previewTitle.dir = 'auto';
-                previewAction = add(side, 'p', 'preview-action');
+                if (!current) { previewAction = add(side, 'p', 'preview-action'); }
             }
-            if (showGuide) { drawGuide(side, current); }
+            if (target) { drawGuide(side, current, target); }
         }
 
         // Moving within a page keeps the existing buttons, channel images and video.
@@ -311,16 +337,18 @@ window.receiverLive = (function (ui, player, provider) {
             if (previewTitle) {
                 var target = current || item;
                 ui.text(previewTitle, target ? target.title || t('untitled') : t('live_tv'));
-                var hint = player.failed() ? 'retry_play' : current && item && item.id === current.id ? 'full' : 'preview';
-                ui.text(previewAction, active === channels && item ? t(hint) : '');
+                if (previewAction) { ui.text(previewAction, active === channels && item ? t('preview') : ''); }
             }
             if (star && item) {
                 var saved = session.library.starred(item);
                 star.classList.toggle('selected', saved);
                 ui.text(starLabel, t(saved ? 'unstar' : 'star'));
             }
-            ui.hint(active === groups ? t('browse') : (groups ? '←   ' + t('groups') + '      ·      ' : '') +
-                (current && !player.failed() ? t('live_hint') : t('browse')));
+            var same = current && item && current.id === item.id;
+            var action = same ? t(player.failed() ? 'retry_play' : 'full') : t('preview');
+            var help = active === groups ? t('browse') : (groups ? '←  ' + t('groups') + '     ·     ' : '') +
+                (item ? action + '     ·     →  ' + t(guide ? 'live_tv' : 'tv_guide') : t('back'));
+            ui.hint(help + (active.rows.length > pageSize ? '     ·     ' + t('page_hint') : ''));
         }
 
         function render() {

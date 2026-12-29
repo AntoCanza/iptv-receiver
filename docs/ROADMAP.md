@@ -107,8 +107,14 @@ The LG kept playing during a 22-second pause in segment downloads.
 Version 0.0.23 introduced on-demand loading of hls.js. Version 0.0.24
 ships a single IPK and defers the HLS adapter and reader as well.
 The app reuses channel rows during guide updates and playback changes.
-Automatic retries stay on the selected channel. Check sustained playback,
-decoder startup, on-demand playback, cold restarts and the physical remote.
+
+WebOS 0.1.0 puts the current programme and upcoming listings under the
+preview, groups repeated seek presses and resumes movies and episodes on
+the TV. The HLS reader starts with partial segments and adjusts batch size
+to the available buffer. Recovery stays on the selected channel and can
+use TS when the account offers it. See [physical LG checks](../webos/README.md#tested-on-the-television)
+for measured startup, long sessions and limitations with slow or incompatible
+media. Repeat the checks on other TVs and with a physical remote.
 
 - [ ] Select supported Windows versions/architectures and LG/Samsung TV versions
   and model groups; confirm physical test-device access.

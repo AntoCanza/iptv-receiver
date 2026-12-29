@@ -65,7 +65,13 @@ window.receiverCatalog = (function (ui, provider, live, details, player) {
                 return provider.list(connection, account, guard, category, query).then(function (rows) {
                     if (category !== null && rows.length < 4000) {
                         cached.unshift({ kind: kind, id: category, rows: rows });
-                        if (cached.length > 4) { cached.pop(); }
+                        // A handful of large groups can otherwise keep nearly
+                        // 16,000 entries and their artwork addresses alive.
+                        var size = 0;
+                        for (var i = 0; i < cached.length; i++) {
+                            size += cached[i].rows.length;
+                            if (i === 4 || size > 4000) { cached.length = i; break; }
+                        }
                     }
                     return rows;
                 });
@@ -122,6 +128,7 @@ window.receiverCatalog = (function (ui, provider, live, details, player) {
                     add(node, 'span', 'truncate', t(entry[2]));
                     ui.icon(node, 'chevron_right', 'trailing');
                 });
+            ui.hint(t('browse'));
             ui.select(lastHome);
         }
 
@@ -304,25 +311,27 @@ window.receiverCatalog = (function (ui, provider, live, details, player) {
                 }
                 var prev = state.index, column = prev % col;
                 var next = prev;
-                if (code === 37 && column > 0) { next--; }
-                else if (code === 39 && column < col - 1) { next++; }
+                if (code === 37) { next--; }
+                else if (code === 39) { next++; }
                 else if (code === 38) {
-                    if (prev < col) { ui.select('find'); return true; }
+                    if (prev < col) { return false; }
                     next -= col;
                 } else if (code === 40 && prev - column + col < rows.length) { next += col; }
                 else if (code === 33 || code === 427) { next -= count; }
                 else if (code === 34 || code === 428) { next += count; }
                 else { return code >= 37 && code <= 40; }
                 state.index = Math.max(0, Math.min(next, rows.length - 1));
+                if (state.index === prev) { return true; }
                 if (!ui.focusIfPresent('item-' + state.index)) { grid(state); }
                 else { counter(); }
                 return true;
             }
 
             host.view(state.folders ? 'categories' : state.global ? 'search' : 'catalog', state.back, navigate, state.title);
+            ui.hint(t('browse') + (rows.length > count ? '     ·     ' + t('page_hint') : ''));
             var position = add(ui.tools, 'div', 'count');
             function counter() {
-                position.textContent = rows.length ? (state.index + 1) + '  /  ' + rows.length : '';
+                ui.text(position, rows.length ? (state.index + 1) + '  /  ' + rows.length : '');
             }
             counter();
             var bar = add(ui.surface, 'div', 'filterbar');

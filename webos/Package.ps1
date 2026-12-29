@@ -77,7 +77,8 @@ function Get-ReceiverStrings {
         'live_tv', 'catalog_categories', 'settings_account', 'settings_expiry', 'settings_formats',
         'settings_connection_limit', 'settings_active_connections', 'account_active', 'account_trial',
         'empty_category', 'unnamed_category', 'untitled', 'player_unknown', 'player_buffering',
-        'playback_failed', 'err_credentials_required', 'err_authentication_failed', 'err_login_failed',
+        'playback_failed', 'playback_decoding_failed', 'err_credentials_required',
+        'err_authentication_failed', 'err_login_failed',
         'err_inactive_account', 'err_expired_account', 'err_invalid_stream', 'err_unreachable',
         'err_access_denied', 'err_unsupported_response', 'err_too_large', 'err_redirected',
         'err_unavailable', 'err_unknown', 'parental_block_adult', 'player_yes',
@@ -89,7 +90,7 @@ function Get-ReceiverStrings {
         'episode_number','season_episode_count','metadata_minutes','metadata_director','metadata_cast',
         'metadata_country','watch_history_empty','watch_history_error','watch_watched',
         'watch_mark_watched','watch_mark_unwatched','watch_resume_at',
-        'guide_empty','player_pause','player_reconnecting',
+        'guide_empty','guide_now','player_pause','player_reconnecting',
         'player_pip_back','player_pip_forward','err_select_episode','watch_progress_error'
     )
     $locales = [ordered]@{

@@ -18,7 +18,7 @@
     "live_format": "Stream", "live_buffer": "Buffer", "live_delay": "Live delay",
     "live_stalls": "Stalls", "live_retries": "Reconnects", "live_drops": "Dropped frames",
     "go_live": "Go live",
-    "live_hint": "Full screen   ·   OK for stream details"
+    "page_hint": "CH + / −   Page"
   },
   "it": {
     "live_file": "Il provider ha inviato un file video al posto della diretta.",
@@ -39,7 +39,7 @@
     "live_format": "Flusso", "live_buffer": "Buffer", "live_delay": "Ritardo stimato",
     "live_stalls": "Blocchi", "live_retries": "Riconnessioni", "live_drops": "Fotogrammi persi",
     "go_live": "Torna alla diretta",
-    "live_hint": "A schermo intero premi OK per i dati della diretta"
+    "page_hint": "CH + / −   Cambia pagina"
   },
   "de": {
     "live_file": "Der Anbieter hat eine Videodatei statt des Livestreams gesendet.",
@@ -60,7 +60,7 @@
     "live_format": "Stream", "live_buffer": "Puffer", "live_delay": "Verzögerung",
     "live_stalls": "Aussetzer", "live_retries": "Neuverbindungen", "live_drops": "Bildverluste",
     "go_live": "Zum Livebild",
-    "live_hint": "Vollbild   ·   OK für Streamdaten"
+    "page_hint": "CH + / −   Seite"
   },
   "fr": {
     "live_file": "Le fournisseur a envoyé un fichier vidéo à la place du direct.",
@@ -81,7 +81,7 @@
     "live_format": "Flux", "live_buffer": "Tampon", "live_delay": "Décalage",
     "live_stalls": "Blocages", "live_retries": "Reconnexions", "live_drops": "Images perdues",
     "go_live": "Retour au direct",
-    "live_hint": "Plein écran   ·   OK pour les données du direct"
+    "page_hint": "CH + / −   Page"
   },
   "es": {
     "live_file": "El proveedor ha enviado un archivo de vídeo en lugar de la emisión en directo.",
@@ -102,7 +102,7 @@
     "live_format": "Señal", "live_buffer": "Búfer", "live_delay": "Retraso",
     "live_stalls": "Pausas", "live_retries": "Reconexiones", "live_drops": "Cuadros perdidos",
     "go_live": "Volver al directo",
-    "live_hint": "Pantalla completa   ·   OK para los datos del directo"
+    "page_hint": "CH + / −   Página"
   },
   "pt": {
     "live_file": "O fornecedor enviou um ficheiro de vídeo em vez da transmissão em direto.",
@@ -123,7 +123,7 @@
     "live_format": "Transmissão", "live_buffer": "Buffer", "live_delay": "Atraso",
     "live_stalls": "Paragens", "live_retries": "Reconexões", "live_drops": "Quadros perdidos",
     "go_live": "Voltar ao direto",
-    "live_hint": "Ecrã inteiro   ·   OK para detalhes"
+    "page_hint": "CH + / −   Página"
   },
   "ar": {
     "live_file": "أرسل المزوّد ملف فيديو بدلاً من البث المباشر.",
@@ -144,7 +144,7 @@
     "live_format": "البث", "live_buffer": "المخزن المؤقت", "live_delay": "تأخر البث",
     "live_stalls": "التوقفات", "live_retries": "إعادة الاتصال", "live_drops": "الإطارات المفقودة",
     "go_live": "العودة إلى البث المباشر",
-    "live_hint": "اضغط على OK لعرض بيانات البث في وضع ملء الشاشة"
+    "page_hint": "CH + / −   الصفحة"
   },
   "ru": {
     "live_file": "Вместо прямой трансляции провайдер отправил видеофайл.",
@@ -165,7 +165,7 @@
     "live_format": "Поток", "live_buffer": "Буфер", "live_delay": "Задержка",
     "live_stalls": "Паузы", "live_retries": "Переподключения", "live_drops": "Потеря кадров",
     "go_live": "К прямому эфиру",
-    "live_hint": "Полный экран   ·   OK для сведений о трансляции"
+    "page_hint": "CH + / −   Страница"
   },
   "zh": {
     "live_file": "提供商返回了视频文件，无法播放直播。",
@@ -186,7 +186,7 @@
     "live_format": "直播流", "live_buffer": "缓冲", "live_delay": "直播延迟",
     "live_stalls": "卡顿", "live_retries": "重新连接", "live_drops": "丢帧",
     "go_live": "回到直播",
-    "live_hint": "全屏播放时按 OK 查看直播信息"
+    "page_hint": "CH + / −   翻页"
   },
   "ja": {
     "live_file": "配信元からライブ配信の代わりに動画ファイルが送信されました。",
@@ -207,6 +207,6 @@
     "live_format": "ストリーム", "live_buffer": "バッファ", "live_delay": "遅延",
     "live_stalls": "中断", "live_retries": "再接続", "live_drops": "ドロップフレーム",
     "go_live": "ライブに戻る",
-    "live_hint": "全画面で OK を押すと配信情報が表示されます"
+    "page_hint": "CH + / −   ページ"
   }
 }

@@ -81,10 +81,13 @@ window.receiverHls = (function () {
                     });
                 }
                 if (mediaList) {
-                    // A redirected playlist can start returning 509 while the
-                    // buffered segments still play. Use the normal HLS retry
-                    // to renew the location, then stay on the working server.
+                    // An expired redirect can return 509 or fail without an
+                    // HTTP status. Renew it on the next scheduled HLS retry
+                    // without discarding buffered video or starting a new stream.
                     if (target.href !== address) { xhr.open('GET', target.href, true); }
+                    xhr.addEventListener('error', function () {
+                        if (!xhr.status) { playlist.next = playlist.entry; }
+                    });
                     xhr.addEventListener('loadend', function () {
                         if (xhr.status === 509) { playlist.next = playlist.entry; }
                         else if (xhr.status === 200 && xhr.responseURL) { playlist.next = xhr.responseURL; }
@@ -138,6 +141,9 @@ window.receiverHls = (function () {
                 if (window.fetch && window.ReadableStream &&
                         window.Response && 'body' in window.Response.prototype) {
                     hls.config.progressive = true;
+                    hls.config.fLoader = window.receiverFragment(function () {
+                        return measured[activeLevel] || 0;
+                    }, attempt.mediaRange);
                 }
             }
             attempt.play();
@@ -162,31 +168,24 @@ window.receiverHls = (function () {
             }
             var margin = Math.max(5, 3 * details.targetduration, details.holdBack || 0);
             if (margin !== attempt.baseTarget) {
-                // When a long enough window is available, begin one
-                // segment earlier. Keep one segment clear of expiry and
-                // leave Go live at the normal three-segment position.
-                var extra = Math.min(45, 4 * details.targetduration);
-                var room = details.totalduration - details.targetduration;
-                var reserve = !attempt.baseTarget && room >= extra ? Math.max(margin, extra) : margin;
-                attempt.baseTarget = margin;
+                // Use the available playlist at tune-in, leaving the oldest
+                // segment clear of expiry. Go live still uses the shorter target.
+                var reserve = margin;
+                if (!attempt.baseTarget && details.fragments) {
+                    var limit = Math.min(60, 6 * details.targetduration);
+                    // TARGETDURATION is rounded. Starting partway through a
+                    // segment can leave only a few seconds for the next fetch.
+                    for (var i = 1; i < details.fragments.length; i++) {
+                        var frag = details.fragments[i];
+                        if (!frag || frag.gap) { continue; }
+                        var span = details.edge - frag.start;
+                        if (span > margin && span <= limit) { reserve = span; break; }
+                    }
+                }
                 hls.targetLatency = reserve;
+                attempt.baseTarget = margin;
             }
         });
-        // A full first segment establishes timestamps on webOS 4.
-        // The engine can request the second segment before our
-        // FRAG_BUFFERED listener runs, so arm the reader at FRAG_LOADED.
-        function enableReader(_, data) {
-            if (attempt.closed || !data.frag || data.frag.type !== 'main' ||
-                    typeof data.frag.sn !== 'number' || data.part) { return; }
-            hls.off(Hls.Events.FRAG_LOADED, enableReader);
-            if (hls.config.progressive) {
-                var firstRate = 8 * data.frag.stats.loaded / data.frag.duration;
-                hls.config.fLoader = window.receiverFragment(function () {
-                    return measured[activeLevel] || firstRate;
-                });
-            }
-        }
-        hls.on(Hls.Events.FRAG_LOADED, enableReader);
         on(Hls.Events.FRAG_BUFFERED, function (data) {
             attempt.soft = false;
             var frag = data.frag;

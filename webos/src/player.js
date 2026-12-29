@@ -5,12 +5,13 @@ window.receiverPlayer = (function (ui, provider) {
     var video = ui.byId('screen');
     var note = ui.byId('playback');
     var channel = null;
+    var directChannels = new WeakSet();
     var state = 'idle';
     var generation = 0;
     var timer;
     var failure;
-    var currentTitle;
-    var hideTimer;
+    var currentTitle, titleSource;
+    var hideTimer, seekTimer;
     var sessionLive, metricsTimer, jumpButton, fields;
     var transport = ui.byId('transport');
 
@@ -23,7 +24,7 @@ window.receiverPlayer = (function (ui, provider) {
 
     function message() {
         note.hidden = state !== 'loading' && state !== 'failed' && state !== 'reconnecting';
-        note.classList.toggle('live-note', !!channel && state !== 'failed');
+        note.classList.toggle('live-note', state !== 'failed' && !!(channel || (currentTitle && currentTitle.started)));
         note.textContent = state === 'loading' ? ui.t('player_buffering') :
             state === 'reconnecting' ? ui.t('player_reconnecting') :
             state === 'failed' ? ui.t(failure) + ' ' + ui.t('retry_play') : '';
@@ -33,11 +34,17 @@ window.receiverPlayer = (function (ui, provider) {
         generation += 1;
         if (sessionLive) { sessionLive.stop(); sessionLive = null; }
         closeStats();
-        clearTimeout(timer);
+        clearInterval(timer);
+        clearTimeout(seekTimer);
         video.onloadedmetadata = video.ontimeupdate = video.onpause = null;
-        video.onerror = video.onwaiting = video.onplaying = video.onended = null;
-        if (video.hasAttribute('src')) {
+        video.onerror = video.onplay = video.onseeking = video.onseeked = video.onended = null;
+        if (titleSource || video.hasAttribute('src')) {
             video.pause();
+            if (titleSource) {
+                titleSource.onerror = null;
+                video.removeChild(titleSource);
+                titleSource = null;
+            }
             video.removeAttribute('src');
             video.load();
         }
@@ -61,20 +68,40 @@ window.receiverPlayer = (function (ui, provider) {
 
         function failed() {
             if (current !== generation) { return; }
-            remember(false);
+            if (video.currentTime > 0 && !video.seeking) { remember(false); }
             title.started = false;
+            failure = video.error && video.error.code === 3 ? 'playback_decoding_failed' : 'playback_failed';
             release();
             state = 'failed';
-            failure = 'playback_failed';
             message();
         }
 
+        // LG can report "playing" while waiting for data. Some UHD files
+        // keep filling for over 90 seconds before the clock moves.
+        var position = title.resume || 0;
+        var moved = performance.now(), received = moved, edge = 0;
+
         function loading() {
-            if (current !== generation) { return; }
-            clearTimeout(timer);
-            timer = setTimeout(failed, 25000);
-            state = 'loading';
-            message();
+            if (state !== 'loading') {
+                state = 'loading';
+                message();
+            }
+        }
+
+        function watch() {
+            if (current !== generation || video.paused || video.ended) { return; }
+            var now = performance.now();
+            var ranges = video.buffered;
+            var end = ranges.length ? ranges.end(ranges.length - 1) : 0;
+            if (end > edge) { received = now; }
+            edge = end;
+            if (now - moved < 1500) { return; }
+            loading();
+            if (now - Math.max(received, moved) >= 45000) { failed(); return; }
+            var ahead = end > 0 && ranges.start(ranges.length - 1) <= video.currentTime + 0.5 ?
+                Math.floor(end - video.currentTime) : 0;
+            ui.text(note, ui.t('player_buffering') + (ahead > 0 ? '   ·   ' +
+                ui.t('live_buffer') + ' ' + ahead + ' s' : ''));
         }
 
         video.onerror = failed;
@@ -85,35 +112,67 @@ window.receiverPlayer = (function (ui, provider) {
             endTitle();
         };
         video.onloadedmetadata = function () {
-            if (current !== generation || !title.resume) { return; }
-            if (!isFinite(video.duration) || title.resume < video.duration - 1) {
-                try { video.currentTime = title.resume; } catch (ignored) {}
-            }
+            if (current !== generation) { return; }
+            received = performance.now();
+        };
+        video.onplay = video.onseeking = video.onseeked = function () {
+            if (current !== generation) { return; }
+            moved = performance.now();
+            position = video.currentTime;
         };
         video.onpause = function () {
-            if (current === generation && title.started) { remember(false); showControls(); }
+            if (current !== generation || video.ended) { return; }
+            state = 'paused';
+            message();
+            remember(false);
+            showControls();
         };
         video.ontimeupdate = function () {
-            if (!title.started || current !== generation) { return; }
-            if (Math.abs(video.currentTime - title.last) > 10) { remember(false); }
-            if (!transport.hidden) { updateTime(); }
-        };
-        video.onwaiting = loading;
-        video.onplaying = function () {
             if (current !== generation) { return; }
-            clearTimeout(timer);
-            state = 'playing';
-            message();
-            showControls();
-            if (!title.started) {
-                title.started = true;
-                remember(false);
+            var time = video.currentTime;
+            // Both metadata and loaded data can precede the seekable range
+            // on webOS 4. A seek made then silently restarts at zero.
+            if (title.resume && !video.seeking && video.readyState >= 2 && (!titleSource || time > 0)) {
+                if (!video.seekable.length && time < 3) { return; }
+                var start = title.resume;
+                title.resume = 0;
+                // LG can resume at the preceding keyframe. Avoid a second
+                // request when the native start position already took effect.
+                if (time < start - 1 && (!titleSource || time < 1 || start - time > 10) &&
+                        video.seekable.length && start < video.duration - 1) {
+                    try { video.currentTime = start; return; } catch (ignored) {}
+                }
             }
+            if (!video.paused && !video.seeking && video.readyState >= 2 && time > position) {
+                moved = performance.now();
+                if (state !== 'playing') {
+                    state = 'playing';
+                    message();
+                    showControls();
+                }
+                if (!title.started || Math.abs(time - title.last) > 10) {
+                    title.started = true;
+                    remember(false);
+                }
+            }
+            position = time;
+            if (!transport.hidden) { updateTime(); }
         };
         video.hidden = false;
         loading();
+        timer = setInterval(watch, 1000);
         try {
-            video.src = url;
+            // Let LG start the network request at the saved position.
+            var ext = (title.ep || title.detail).ext;
+            if (title.resume > 0 && !title.retry && /^mp4$/i.test(ext) && video.canPlayType('video/mp4')) {
+                var options = { option: { transmission: { playTime: { start: Math.round(title.resume * 1000) } } } };
+                titleSource = document.createElement('source');
+                titleSource.type = 'video/mp4;mediaOption=' + encodeURI(JSON.stringify(options));
+                titleSource.src = url;
+                titleSource.onerror = failed;
+                video.appendChild(titleSource);
+                video.load();
+            } else { video.src = url; }
             var result = video.play();
             if (result && result.catch) { result.catch(failed); }
         } catch (ignored) { failed(); }
@@ -122,7 +181,12 @@ window.receiverPlayer = (function (ui, provider) {
     function choose(session, access, next, refresh) {
         // Authorize before touching the old preview. A rejected selection
         // leaves an already playing, permitted stream alone.
-        function source() { return provider.live(session.connection, session.account, access, next); }
+        // Remember successful TS recovery only while this catalogue entry
+        // is in memory. A new list or account gets a fresh HLS attempt.
+        function source(preferTS) {
+            return provider.live(session.connection, session.account, access, next,
+                preferTS || directChannels.has(next));
+        }
         provider.check(session.account, access, next);
         if (channel && channel.id === next.id && state !== 'failed') {
             document.body.classList.add('full');
@@ -135,13 +199,17 @@ window.receiverPlayer = (function (ui, provider) {
             if (generation !== current) { return; }
             state = nextState;
             if (state === 'failed') {
+                directChannels.delete(next);
                 failure = reason || 'playback_failed';
                 closeStats();
                 video.hidden = true;
                 refresh();
-            } else if (state === 'playing' && !recorded) {
-                recorded = true;
-                session.library.update(next, null, 0, 0, false);
+            } else if (state === 'playing') {
+                if (sessionLive.info().format === 'TS') { directChannels.add(next); }
+                if (!recorded) {
+                    recorded = true;
+                    session.library.update(next, null, 0, 0, false);
+                }
             }
             message();
         });
@@ -199,11 +267,12 @@ window.receiverPlayer = (function (ui, provider) {
 
     function updateTime() {
         var rec = currentTitle;
-        var second = Math.floor(video.currentTime), duration = isFinite(video.duration) ? video.duration : Infinity;
+        var time = rec.target == null ? video.currentTime : rec.target;
+        var second = Math.floor(time), duration = isFinite(video.duration) ? video.duration : Infinity;
         if (rec.second === second && rec.duration === duration) { return; }
         rec.second = second;
         rec.duration = duration;
-        var percent = isFinite(duration) && duration > 0 ? video.currentTime / duration : 0;
+        var percent = isFinite(duration) && duration > 0 ? time / duration : 0;
         rec.bar.value = Math.max(0, Math.min(percent, 1));
         rec.time.textContent = clock(second) + '  /  ' + clock(duration);
     }
@@ -231,12 +300,12 @@ window.receiverPlayer = (function (ui, provider) {
         transport.hidden = false;
         if (!video.paused) { hideTimer = setTimeout(function () { transport.hidden = true; }, 3500); }
     }
-    function playTitle(session, access, detail, ep, resume, done) {
+    function playTitle(session, access, detail, ep, resume, done, retry) {
         var url = provider.onDemand(session.connection, session.account, access, detail, ep);
         stop();
         document.body.classList.add('full');
         startTitle(url, { session: session, access: access, detail: detail, ep: ep, resume: resume,
-            last: resume, done: done, started: false });
+            last: resume, done: done, retry: retry, started: false });
     }
     function endTitle() {
         var done = currentTitle.done;
@@ -256,7 +325,8 @@ window.receiverPlayer = (function (ui, provider) {
         if (code === 461 || code === 27 || code === 413) { endTitle(); return true; }
         if (state === 'failed') {
             if (code === 13) {
-                playTitle(rec.session, rec.access, rec.detail, rec.ep, rec.last, rec.done);
+                // Retry through the plain URL if the TV rejected the source options.
+                playTitle(rec.session, rec.access, rec.detail, rec.ep, rec.last, rec.done, true);
             }
             return true;
         }
@@ -268,11 +338,18 @@ window.receiverPlayer = (function (ui, provider) {
             }
         }
         if ([37,39,412,417].indexOf(code) !== -1 && video.seekable.length) {
-            var next = video.currentTime + ((code === 37 || code === 412) ? -10 : 10);
-            try {
-                video.currentTime = Math.max(video.seekable.start(0),
-                    Math.min(video.seekable.end(video.seekable.length - 1), next));
-            } catch (ignored) {}
+            // The LG player can fetch the file again for every key repeat.
+            // Show each step at once and request only the final position.
+            rec.resume = 0;
+            var from = rec.target == null ? video.currentTime : rec.target;
+            var next = from + ((code === 37 || code === 412) ? -10 : 10);
+            rec.target = Math.max(video.seekable.start(0),
+                Math.min(video.seekable.end(video.seekable.length - 1), next));
+            clearTimeout(seekTimer);
+            seekTimer = setTimeout(function () {
+                try { video.currentTime = rec.target; } catch (ignored) {}
+                rec.target = null;
+            }, 250);
         }
         showControls();
         return true;

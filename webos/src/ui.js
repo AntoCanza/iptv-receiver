@@ -105,7 +105,7 @@ window.receiverUI = (function () {
     }
 
     function focus(item) {
-        if (!item) { return; }
+        if (!item || (selected === item && document.activeElement === item)) { return; }
         if (selected) { selected.classList.remove('focused'); }
         selected = item;
         selected.classList.add('focused');
@@ -113,7 +113,7 @@ window.receiverUI = (function () {
     }
 
     function focusIfPresent(id) {
-        var match = controls.find(function (node) { return node.name === id; });
+        var match = controls.find(function (node) { return node.name === id && !node.hidden; });
         if (match) { focus(match); }
         return !!match;
     }
@@ -146,7 +146,7 @@ window.receiverUI = (function () {
         var best;
         var distance = Infinity;
         controls.forEach(function (node) {
-            if (node === selected) { return; }
+            if (node === selected || node.hidden) { return; }
             var to = node.getBoundingClientRect();
             var x = (to.left + to.right - from.left - from.right) / 2;
             var y = (to.top + to.bottom - from.top - from.bottom) / 2;
@@ -175,9 +175,12 @@ window.receiverUI = (function () {
         function firstRow() { return Math.max(0, Math.min(cursor - 3, options.items.length - 8)); }
         function draw() {
             var top = firstRow();
-            host.view(options.name + 's', options.back, function (code) {
-                if (code !== 38 && code !== 40) { return false; }
-                cursor = Math.max(0, Math.min(cursor + step(code, 1), options.items.length - 1));
+            host.view(options.name + 's', options.back, function (code, focused) {
+                var delta = step(code, 8);
+                if (!delta) { return false; }
+                if (code === 38 && !cursor) { select('back'); return true; }
+                if (focused === 'back' && code === 40) { select(options.name + '-' + cursor); return true; }
+                cursor = Math.max(0, Math.min(cursor + delta, options.items.length - 1));
                 if (firstRow() === top) { select(options.name + '-' + cursor); }
                 else { draw(); }
                 return true;
