@@ -111,6 +111,10 @@ class XtreamCatalogRepository internal constructor(private val transport: JsonTr
                 isAdult = item.text("is_adult") in setOf("1", "true"),
                 catchupDays = if (type == ContentType.LIVE && item.text("tv_archive") in setOf("1", "true"))
                     item.text("tv_archive_duration").toIntOrNull()?.takeIf { it in 1..365 } ?: 0 else 0,
+                programmeIdentity = (if (type == ContentType.LIVE) item.metadataText("epg_channel_id")
+                    else item.metadataText("tmdb_id", "tmdb", "imdb_id"))?.takeIf {
+                    it != "0" && it.length <= 120 && it.all { c -> c.isLetterOrDigit() || c in "._-" }
+                },
             )
         }
     }

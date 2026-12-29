@@ -68,6 +68,11 @@ internal fun CatalogScreen(state: CatalogState, type: ContentType, retry: () -> 
         sortCatalog(matches, sort, query)
     }
     val keyboard = LocalSoftwareKeyboardController.current
+    val library = LocalPersonalLibrary.current
+    fun openTitle(item: CatalogItem) {
+        library?.select(item, titles)
+        openItem(item)
+    }
     val focus = LocalFocusManager.current
     val tv = LocalTv.current
     val searchButton = remember { FocusRequester() }
@@ -146,6 +151,7 @@ internal fun CatalogScreen(state: CatalogState, type: ContentType, retry: () -> 
             else -> 6
         }
         TvCatalogGrid(gridState, columns, categories.size + titles.size, allowSideExit = playingId != null, parent = parent,
+            hasTitles = titles.isNotEmpty(),
             keyAt = { index ->
                 if (index < categories.size) "category:${categories[index].id}"
                 else "item:${titles[index - categories.size].id}"
@@ -171,7 +177,7 @@ internal fun CatalogScreen(state: CatalogState, type: ContentType, retry: () -> 
                 val item = titles[index - categories.size]
                 CatalogCard(item, rows, visible, modifier.onFocusChanged {
                     if (it.isFocused) highlight?.invoke(item)
-                }, playing = item.id == playingId) { openItem(item) }
+                }, playing = item.id == playingId) { openTitle(item) }
             }
         }
         return
@@ -223,7 +229,7 @@ internal fun CatalogScreen(state: CatalogState, type: ContentType, retry: () -> 
                 }
                 items(titles, key = { "item:${it.id}" }, contentType = { "title" }) { item ->
                     CatalogCard(item, rows, visible = "item:${item.id}" in visibleKeys,
-                        playing = item.id == playingId) { finishSearch(); openItem(item) }
+                        playing = item.id == playingId) { finishSearch(); openTitle(item) }
                 }
                 if (empty) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { emptyContent() }
             }
@@ -288,9 +294,7 @@ private fun CategoryCard(category: Category, modifier: Modifier = Modifier, open
 internal fun CatalogCard(item: CatalogItem, row: Boolean, visible: Boolean, modifier: Modifier = Modifier,
     playing: Boolean = false, showType: Boolean = false, open: () -> Unit) {
     val title = item.title.ifBlank { stringResource(R.string.untitled) }
-    Card(onClick = open, modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium, colors = CardDefaults.cardColors(containerColor =
-            if (playing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)) {
+    LibraryCard(item, modifier, open, playing = playing) {
         if (row) Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             val live = item.type == ContentType.LIVE
@@ -303,7 +307,9 @@ internal fun CatalogCard(item: CatalogItem, row: Boolean, visible: Boolean, modi
             }
             if (playing) Icon(painterResource(R.drawable.ic_live_tv), stringResource(R.string.live_tv),
                 Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-            else Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.secondary)
+            else if (LocalTv.current) Icon(painterResource(R.drawable.ic_chevron_right), null,
+                Modifier.size(20.dp), tint = MaterialTheme.colorScheme.secondary)
+            if (!LocalTv.current) Spacer(Modifier.width(32.dp))
         } else {
             CatalogArtwork(item, visible = visible)
             Text(title, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall,

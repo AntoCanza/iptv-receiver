@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -13,11 +15,15 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.antocanza.iptvreceiver.R
 import kotlinx.coroutines.flow.first
 
 // Up from the top row leaves the grid for the toolbar. Down never wraps to a different column
@@ -31,6 +37,8 @@ internal fun tvCatalogPage(index: Int, columns: Int, count: Int, visible: Int, f
     val row = (index - column + if (forward) page else -page).coerceIn(0, lastRow)
     return minOf(row + column, count - 1)
 }
+
+private data class FocusTarget(val key: String?, val index: Int)
 
 internal fun tvCatalogStep(index: Int, columns: Int, count: Int, move: TvCatalogMove): Int? {
     val column = index % columns
@@ -61,35 +69,46 @@ internal fun TvCatalogGrid(
     count: Int,
     allowSideExit: Boolean = false,
     parent: (() -> Unit)? = null,
+    hasTitles: Boolean,
     keyAt: (Int) -> String,
     tools: @Composable ColumnScope.(enterResults: Modifier) -> Unit,
     card: @Composable (index: Int, modifier: Modifier, visible: Boolean) -> Unit,
 ) {
     var lastKey by rememberSaveable(grid) { mutableStateOf<String?>(null) }
     var lastIndex by rememberSaveable(grid) { mutableIntStateOf(0) }
-    // Restore on entry and when the preview changes the column count, never on a search edit.
-    var pending by remember(columns) { mutableStateOf(tvCatalogRestore(lastKey, lastIndex, count, keyAt)) }
+    // Restore on entry and when a live preview changes the column count, never on a search edit.
+    // Retain the identity while waiting for results. A different catalog may finish loading
+    // during the return transition and insert items ahead of the selected card.
+    var pending by remember(columns) {
+        mutableStateOf(if (lastKey != null || count > 0) FocusTarget(lastKey, lastIndex) else null)
+    }
     val visibleKeys by remember(grid) { derivedStateOf {
         grid.layoutInfo.visibleItemsInfo.filter {
             it.offset.y < grid.layoutInfo.viewportEndOffset && it.offset.y + it.size.height > grid.layoutInfo.viewportStartOffset
         }.mapTo(mutableSetOf()) { it.key }
     } }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val inputMode = LocalInputModeManager.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val target = pending?.takeIf { it in 0 until count }
-    LaunchedEffect(grid, target) {
+    val request = pending
+    val target = request?.let { tvCatalogRestore(it.key, it.index, count, keyAt) }
+    LaunchedEffect(grid, target, count) {
         if (target == null) return@LaunchedEffect
-        snapshotFlow { grid.layoutInfo.totalItemsCount }.first { it > 0 }
+        snapshotFlow { grid.layoutInfo.totalItemsCount }.first { it == count }
         if (keyAt(target) !in visibleKeys) grid.scrollToItem(target)
     }
     val enterResults = Modifier.onPreviewKeyEvent { event ->
         if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown && count > 0) {
-            pending = tvCatalogRestore(lastKey, lastIndex, count, keyAt)
+            pending = FocusTarget(lastKey, lastIndex)
             true
         } else false
     }
     Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 24.dp)) {
         tools(enterResults)
+        if (hasTitles && LocalPersonalLibrary.current != null) {
+            Text(stringResource(R.string.library_hold), style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         LazyVerticalGrid(columns = GridCells.Fixed(columns), state = grid,
             modifier = Modifier.fillMaxWidth().weight(1f),
             contentPadding = PaddingValues(vertical = 12.dp),
@@ -99,9 +118,10 @@ internal fun TvCatalogGrid(
                 val key = keyAt(index)
                 val visible = key in visibleKeys
                 val requester = remember { FocusRequester() }
-                if (visible && target == index) LaunchedEffect(key) {
+                if (visible && target == index) LaunchedEffect(key, index, request) {
                     lifecycle.currentStateFlow.first { it == Lifecycle.State.RESUMED }
-                    if (pending == index) {
+                    if (pending == request) {
+                        if (inputMode.inputMode == InputMode.Touch) inputMode.requestInputMode(InputMode.Keyboard)
                         requester.requestFocus()
                         pending = null
                     }
@@ -113,11 +133,11 @@ internal fun TvCatalogGrid(
                     }
                 }.onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    val origin = pending?.takeIf { it in 0 until count } ?: index
+                    val origin = pending?.index?.takeIf { it in 0 until count } ?: index
                     val code = event.nativeKeyEvent.keyCode
                     if (code == KEYCODE_CHANNEL_DOWN || code == KEYCODE_CHANNEL_UP) {
                         val next = tvCatalogPage(origin, columns, count, visibleKeys.size, code == KEYCODE_CHANNEL_DOWN)
-                        if (next != origin) pending = next
+                        if (next != origin) pending = FocusTarget(keyAt(next), next)
                         return@onPreviewKeyEvent true
                     }
                     val move = when (event.key) {
@@ -130,7 +150,7 @@ internal fun TvCatalogGrid(
                     val next = tvCatalogStep(origin, columns, count, move) ?: return@onPreviewKeyEvent false
                     if (next == origin && allowSideExit && move == TvCatalogMove.NEXT) return@onPreviewKeyEvent false
                     if (next == origin && move == TvCatalogMove.PREVIOUS && event.nativeKeyEvent.repeatCount == 0) parent?.invoke()
-                    if (next != origin) pending = next
+                    if (next != origin) pending = FocusTarget(keyAt(next), next)
                     true
                 }.tvFocus()
                 card(index, modifier, visible)

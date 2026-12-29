@@ -245,10 +245,10 @@
   <string name="connecting">Connecting…</string>
   <string name="previous_titles">Previous titles</string>
   <string name="next_titles">Next titles</string>
-  <string name="favourites">Favourites</string>
-  <string name="add_favourite">Add to favourites</string>
-  <string name="remove_favourite">Remove from favourites</string>
-  <string name="no_favourites">No favourites yet</string>
+  <string name="favourites">Favorites</string>
+  <string name="add_favourite">Add to favorites</string>
+  <string name="remove_favourite">Remove from favorites</string>
+  <string name="no_favourites">No favorites yet</string>
   <string name="favourite_help">Choose a title and select the star to save it.</string>
   <string name="live_buffer">Buffer</string>
   <string name="live_delay">Live delay</string>

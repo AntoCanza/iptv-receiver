@@ -1,0 +1,6 @@
+<resources>
+  <string name="next_episode">Episódio seguinte</string>
+  <string name="autoplay_next">Reproduzir automaticamente o episódio seguinte</string>
+  <string name="autoplay_next_help">O episódio seguinte inicia 10 segundos após o fim do atual. Prima Voltar para ver os episódios.</string>
+  <string name="autoplay_in">Início em %1$d s</string>
+</resources>

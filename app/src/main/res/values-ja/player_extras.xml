@@ -1,0 +1,14 @@
+<resources>
+  <string name="player_live_list">チャンネル</string>
+  <string name="player_live_previous">直前のチャンネル</string>
+  <string name="player_live_channel_up">次のチャンネル</string>
+  <string name="player_live_channel_down">前のチャンネル</string>
+  <string name="player_live_next">次の番組</string>
+  <string name="player_live_no_schedule">番組情報はありません</string>
+  <string name="player_live_loading">チャンネルを読み込み中…</string>
+  <string name="player_live_no_channels">このリストには他のチャンネルがありません</string>
+  <string name="player_live_channel_error">チャンネルを読み込めません</string>
+  <string name="player_live_remote_hint">↓ チャンネル · ← CH− · CH+ →</string>
+  <string name="player_track_scope_series">このシリーズに保存済み</string>
+  <string name="player_track_scope_account">このアカウントの初期設定</string>
+</resources>

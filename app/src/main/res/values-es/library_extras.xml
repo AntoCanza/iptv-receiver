@@ -1,0 +1,26 @@
+<resources>
+  <string name="library_title">Mis listas</string>
+  <string name="library_favorites">Favoritos</string>
+  <string name="library_watchlist">Ver más tarde</string>
+  <string name="library_news">Episodios nuevos</string>
+  <string name="library_news_count">Episodios nuevos · %1$d</string>
+  <string name="library_next">Siguiente · T%1$d · E%2$d</string>
+  <string name="library_add_favorite">Añadir a Favoritos</string>
+  <string name="library_remove_favorite">Quitar de Favoritos</string>
+  <string name="library_add_watchlist">Añadir a Ver más tarde</string>
+  <string name="library_remove_watchlist">Quitar de Ver más tarde</string>
+  <string name="library_options">Gestionar listas de %1$s</string>
+  <string name="library_hold">Mantén pulsado OK para ver las listas</string>
+  <string name="library_move_up">Subir</string>
+  <string name="library_move_down">Bajar</string>
+  <string name="library_clear_news">Marcar como leído</string>
+  <string name="library_empty">Usa la estrella del catálogo o de la ficha para añadir títulos.</string>
+  <string name="library_empty_news">Aquí aparecerán los episodios nuevos de las series que ves o guardas.</string>
+  <string name="library_check">Buscar episodios nuevos</string>
+  <string name="library_hide">Ocultar de Seguir viendo</string>
+  <string name="library_hide_help">Tu progreso se conserva. El título volverá cuando lo reproduzcas.</string>
+  <string name="library_hold_hide">Mantén pulsado OK para ocultar</string>
+  <string name="library_restore">Volver a mostrar títulos ocultos</string>
+  <string name="library_failed">No se han actualizado todas las listas. Inténtalo de nuevo.</string>
+  <string name="library_save_failed">No se han guardado los cambios. Inténtalo de nuevo.</string>
+</resources>

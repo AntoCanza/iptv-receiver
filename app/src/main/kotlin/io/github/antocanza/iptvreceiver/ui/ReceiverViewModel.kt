@@ -14,6 +14,7 @@ import io.github.antocanza.iptvreceiver.data.SubscriptionNotice
 import io.github.antocanza.iptvreceiver.data.SubscriptionReminders
 import io.github.antocanza.iptvreceiver.model.Account
 import io.github.antocanza.iptvreceiver.model.CatalogItem
+import io.github.antocanza.iptvreceiver.model.ContentType
 import io.github.antocanza.iptvreceiver.model.CatalogRepository
 import io.github.antocanza.iptvreceiver.model.FailureReason
 import io.github.antocanza.iptvreceiver.model.PlaybackSource
@@ -63,7 +64,8 @@ class ReceiverViewModel(
     private var reminderAcknowledgement: Job? = null
     private var reminderRevision = 0L
     private val historyMutex = Mutex()
-    var selectedItem: CatalogItem? = null
+    // Session-local only. Routes contain no episode metadata or stream URLs.
+    var selection: WatchTarget? = null
         private set
     var playbackSource: PlaybackSource? = null
         private set
@@ -71,11 +73,22 @@ class ReceiverViewModel(
         private set
     var playbackStartMs: Long = 0
         private set
+    internal var alternatives: List<PlaybackSource> = emptyList()
+        private set
+    internal var nextEpisode: WatchTarget? = null
+        private set
+    internal var channels: List<CatalogItem> = emptyList()
+    internal var previousChannel: CatalogItem? = null
+        private set
+    private var currentChannel: CatalogItem? = null
     private var connectionJob: Job? = null
 
     init {
         if (repository is ParentalCatalogRepository) viewModelScope.launch {
             repository.policy.collect {
+                channels = emptyList()
+                currentChannel = null
+                previousChannel = null
                 mutableHistory.value = HistoryState()
                 refreshHistory()
             }
@@ -124,16 +137,24 @@ class ReceiverViewModel(
         }
     }
 
-    fun select(item: CatalogItem) { selectedItem = item }
+    fun select(target: WatchTarget) { selection = target }
 
-    fun preparePlayback(source: PlaybackSource, target: WatchTarget, startPositionMs: Long = 0) {
+    fun preparePlayback(source: PlaybackSource, target: WatchTarget, startPositionMs: Long = 0,
+        fallback: List<PlaybackSource> = emptyList(), next: WatchTarget? = null) {
+        if (source.isLive && target.item.type == ContentType.LIVE && currentChannel?.id != target.item.id) {
+            if (channels.none { it.id == target.item.id }) channels = emptyList()
+            previousChannel = currentChannel
+            currentChannel = target.item
+        }
+        alternatives = fallback
+        nextEpisode = next
         playbackSource = source
         watchTarget = target
         playbackStartMs = startPositionMs
     }
 
     suspend fun resumeProgress(target: WatchTarget, session: Session): PlaybackProgress? = withContext(storageDispatcher) {
-        if (target.item.type == io.github.antocanza.iptvreceiver.model.ContentType.LIVE) null else progressStore?.read(session.connection, target)
+        if (target.item.type == ContentType.LIVE) null else progressStore?.read(session.connection, target)
     }
 
     fun recordProgress(target: WatchTarget, session: Session, progress: PlaybackProgress, source: PlaybackSource? = null): Job? {
@@ -254,8 +275,13 @@ class ReceiverViewModel(
 
     fun signOut() {
         connectionJob?.cancel()
-        selectedItem = null
+        selection = null
         playbackSource = null
+        alternatives = emptyList()
+        nextEpisode = null
+        channels = emptyList()
+        previousChannel = null
+        currentChannel = null
         watchTarget = null
         playbackStartMs = 0
         mutableExpiryNotice.value = null

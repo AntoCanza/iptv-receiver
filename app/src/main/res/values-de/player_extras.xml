@@ -1,0 +1,14 @@
+<resources>
+  <string name="player_live_list">Sender</string>
+  <string name="player_live_previous">Letzter Sender</string>
+  <string name="player_live_channel_up">Nächster Sender</string>
+  <string name="player_live_channel_down">Vorheriger Sender</string>
+  <string name="player_live_next">Danach</string>
+  <string name="player_live_no_schedule">Keine Programminformationen</string>
+  <string name="player_live_loading">Sender werden geladen…</string>
+  <string name="player_live_no_channels">Keine weiteren Sender in dieser Liste</string>
+  <string name="player_live_channel_error">Sender konnten nicht geladen werden</string>
+  <string name="player_live_remote_hint">↓ Sender · ← CH− · CH+ →</string>
+  <string name="player_track_scope_series">Für diese Serie gespeichert</string>
+  <string name="player_track_scope_account">Standard für dieses Konto</string>
+</resources>

@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -140,11 +141,16 @@ internal fun DownloadsNavigation(container: ReceiverApplication, initial: String
         NavHost(navigation, startDestination = initial, modifier = Modifier.weight(1f)) {
             composable("downloads") {
                 val settings = { navigation.navigate("download_settings") { launchSingleTop = true } }
-                ScreenFrame(stringResource(R.string.downloads), back = back, action = {
+                var selected by remember(account) { mutableStateOf(setOf<String>()) }
+                // Leave selection mode before leaving the library, for both Back controls.
+                BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
+                ScreenFrame(stringResource(R.string.downloads), back = {
+                    if (selected.isNotEmpty()) selected = emptySet() else back()
+                }, action = {
                     ActionIcon(R.drawable.ic_settings, stringResource(R.string.settings), onClick = settings)
                 }) {
                     DownloadsList(entries.filter { it.account == account }.sortedByDescending { it.createdAt }, policy, state,
-                        persistenceFailed, model::refresh, settings,
+                        persistenceFailed, model::refresh, settings, selected, { selected = it },
                         play = { id, restart -> navigation.navigate("download_player/$id/$restart") },
                         pause = { model.action { container.downloads.pause(it) } },
                         retry = { id -> model.action { container.downloads.resume(id, session?.connection, if (session != null) container.repository else null) } },
@@ -198,7 +204,20 @@ internal fun DownloadsNavigation(container: ReceiverApplication, initial: String
                         Column {
                             if (persistenceFailed && !inPip) Text(stringResource(R.string.watch_progress_error), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
                             PlaybackScreen(playback, fullscreen, ::fullscreen, title = download.title,
-                                leavePlayer = { navigation.popBackStack() })
+                                leavePlayer = { navigation.popBackStack() }, target = download.target, offlineAccount = download.account)
+                            val next = remember(download, entries, account, policy) {
+                                followingDownload(download, entries, account, policy)
+                            }
+                            if (next != null && !inPip && entry === current) {
+                                val autoplay by container.playbackPreferences.autoplayNext.collectAsStateWithLifecycle()
+                                NextEpisodePrompt(playback.player, next.target, autoplay, busy = false, play = {
+                                    if (entry === navigation.currentBackStackEntry) {
+                                        navigation.navigate("download_player/${next.id}/false") {
+                                            popUpTo("download_player/{id}/{restart}") { inclusive = true }
+                                        }
+                                    }
+                                }, leave = { navigation.popBackStack() }, offline = true)
+                            }
                         }
                     }
                 }
@@ -209,21 +228,24 @@ internal fun DownloadsNavigation(container: ReceiverApplication, initial: String
 
 @Composable
 private fun DownloadsList(entries: List<DownloadEntry>, policy: ParentalPolicy, state: DownloadUiState,
-    persistenceFailed: Boolean, refresh: () -> Unit, settings: () -> Unit, play: (String, Boolean) -> Unit,
+    persistenceFailed: Boolean, refresh: () -> Unit, settings: () -> Unit,
+    selected: Set<String>, setSelected: (Set<String>) -> Unit, play: (String, Boolean) -> Unit,
     pause: (String) -> Unit, retry: (String) -> Unit, remove: (List<String>) -> Unit) {
     val context = LocalContext.current
     val busy = state.busy
     val ids = entries.mapTo(mutableSetOf()) { it.id }
-    var selected by remember { mutableStateOf(setOf<String>()) }
     var deleting by remember { mutableStateOf<List<String>?>(null) }
     LaunchedEffect(ids) {
-        selected = selected.intersect(ids)
+        if (!ids.containsAll(selected)) setSelected(selected.intersect(ids))
         if (deleting?.any { it !in ids } == true) deleting = null
     }
     val tv = LocalTv.current
     var rememberedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var rememberedIndex by rememberSaveable { mutableIntStateOf(0) }
     var lastAction by rememberSaveable { mutableStateOf(DownloadFocus.Primary) }
-    val activeId = if (tv) rememberedId?.takeIf { it in ids } ?: entries.firstOrNull()?.id else null
+    // A removed row should leave its nearest neighbour in reach, never the delete action.
+    val activeId = if (tv) rememberedId?.takeIf { it in ids }
+        ?: (entries.getOrNull(rememberedIndex) ?: entries.lastOrNull())?.id else null
     val restore = activeId?.takeUnless { busy || state.failed }?.let { id ->
         val headerCount = if (persistenceFailed) 2 else 1
         id to headerCount + entries.indexOfFirst { it.id == id }
@@ -255,7 +277,7 @@ private fun DownloadsList(entries: List<DownloadEntry>, policy: ParentalPolicy, 
                 Text(stringResource(R.string.download_offline_help), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { selected = if (selected == ids) emptySet() else ids }, enabled = !busy,
+                    TextButton(onClick = { setSelected(if (selected == ids) emptySet() else ids) }, enabled = !busy,
                         modifier = Modifier.tvFocus()) {
                         Text(stringResource(R.string.download_select_all))
                     }
@@ -266,17 +288,28 @@ private fun DownloadsList(entries: List<DownloadEntry>, policy: ParentalPolicy, 
                 }
             }
         }
-        items(entries, key = { it.id }) { entry ->
+        itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
             DownloadCard(entry, entry.allowed(policy), entry.id in selected, busy,
                 focus = when {
                     entry.id != activeId || busy || state.failed -> null
                     entry.id == rememberedId -> lastAction
                     else -> DownloadFocus.Primary
                 },
-                onFocus = { rememberedId = entry.id; lastAction = it },
-                select = { selected = if (it) selected + entry.id else selected - entry.id },
+                onFocus = {
+                    rememberedId = entry.id
+                    rememberedIndex = index
+                    lastAction = it
+                },
+                select = { setSelected(if (it) selected + entry.id else selected - entry.id) },
                 play = { restart -> play(entry.id, restart) }, pause = { pause(entry.id) }, retry = { retry(entry.id) },
-                remove = { deleting = listOf(entry.id) })
+                remove = {
+                    if (tv) {
+                        rememberedId = entry.id
+                        rememberedIndex = index
+                        lastAction = DownloadFocus.Title
+                    }
+                    deleting = listOf(entry.id)
+                })
         }
     }
     deleting?.let { pending -> AlertDialog(onDismissRequest = { deleting = null },

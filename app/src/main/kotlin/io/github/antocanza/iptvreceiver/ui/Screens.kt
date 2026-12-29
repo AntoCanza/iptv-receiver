@@ -27,6 +27,7 @@ import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
@@ -56,7 +57,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import io.github.antocanza.iptvreceiver.R
 import io.github.antocanza.iptvreceiver.ReceiverApplication
 import io.github.antocanza.iptvreceiver.data.ParentalCatalogRepository
-import io.github.antocanza.iptvreceiver.data.Favourites
 import io.github.antocanza.iptvreceiver.data.WatchTarget
 import io.github.antocanza.iptvreceiver.model.CatalogItem
 import io.github.antocanza.iptvreceiver.model.CatalogRepository
@@ -66,79 +66,106 @@ import io.github.antocanza.iptvreceiver.model.PlaybackSource
 import io.github.antocanza.iptvreceiver.model.preferredLiveFormat
 import io.github.antocanza.iptvreceiver.playback.ExoPlaybackEngine
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.awaitCancellation
+
+private enum class StartAction { Ask, Resume, Restart }
+
+internal fun needsEpisodeList(route: String?, target: WatchTarget): Boolean =
+    (route == "home" || route == "history") && target.item.type == ContentType.SERIES && target.episode != null
 
 @Composable
 fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: ReceiverViewModel, openDownloads: (Boolean) -> Unit = {}) {
     val navigation = rememberNavController()
     val tv = LocalTv.current
     val container = LocalContext.current.applicationContext as ReceiverApplication
-    val favourites = remember(session) {
-        Favourites(container.getSharedPreferences("favourites", android.content.Context.MODE_PRIVATE), session.connection)
-    }
     val policy by container.parentalControls.policy.collectAsStateWithLifecycle()
+    val history by model.history.collectAsStateWithLifecycle()
+    val autoplay by container.playbackPreferences.autoplayNext.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    var resolvingPlayback by remember { mutableStateOf(false) }
+    var pendingPlayback by remember { mutableStateOf<Job?>(null) }
+    val resolvingPlayback = pendingPlayback != null
     var playbackError by remember { mutableStateOf<FailureReason?>(null) }
     var resumeRequest by remember { mutableStateOf<ResumeRequest?>(null) }
     val currentEntry by navigation.currentBackStackEntryAsState()
+    // After process death Android can restore route IDs before the session has
+    // an in-memory player or title. Drop only the unusable entries, one at a time.
+    LaunchedEffect(currentEntry) {
+        val entry = currentEntry ?: return@LaunchedEffect
+        val missing = when (entry.destination.route) {
+            "player" -> model.playbackSource == null
+            "guide/{id}", "details/{type}/{id}" -> model.selection == null
+            else -> false
+        }
+        if (missing && navigation.currentBackStackEntry === entry) navigation.popBackStack()
+    }
     val browsingLive = currentEntry?.arguments?.getString("type") == ContentType.LIVE.name
     SubscriptionReminder(model, session, allowed = currentEntry?.destination?.route != "player" && !browsingLive &&
         resumeRequest == null && !resolvingPlayback)
-    suspend fun openPlayback(target: WatchTarget, resolve: () -> PlaybackSource, position: Long, restart: Boolean = false) {
-        if (repository is ParentalCatalogRepository) repository.authorizeEpisode(session.connection, target)
-        val source = resolve()
-        model.preparePlayback(source, target, position)
-        if (restart) model.restartProgress(target, session)
-        // Choosing another stream from an in-player guide must release the old player.
-        val replacing = tv && navigation.currentDestination?.route == "guide/{id}" &&
-            navigation.previousBackStackEntry?.destination?.route == "player"
-        navigation.navigate("player") {
-            if (replacing) popUpTo("player") { inclusive = true }
-            launchSingleTop = true
-        }
+    fun openDetails(target: WatchTarget) {
+        model.select(target)
+        navigation.navigate("details/${target.item.type.name}/${Uri.encode(target.item.id)}") { launchSingleTop = true }
     }
-    fun launchPlayback(target: WatchTarget, resolve: () -> PlaybackSource, position: Long, restart: Boolean = false) {
-        if (resolvingPlayback) return
-        resolvingPlayback = true
-        scope.launch {
-            try {
-                openPlayback(target, resolve, position, restart)
-            } catch (error: CancellationException) { throw error }
-            catch (error: Exception) { playbackError = safeMessage(error) }
-            finally { resolvingPlayback = false }
-        }
-    }
-    fun startPlayback(target: WatchTarget, resolve: () -> PlaybackSource) {
-        if (resolvingPlayback || resumeRequest != null) return
+    fun startPlayback(target: WatchTarget, action: StartAction = StartAction.Ask,
+        replacing: PlaybackViewModel? = null, replay: Boolean = false, resolve: () -> PlaybackSource) {
+        if (pendingPlayback != null || resumeRequest != null) return
+        val origin = navigation.currentBackStackEntry ?: return
         playbackError = null
-        resolvingPlayback = true
-        scope.launch {
+        val request = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                if (repository is ParentalCatalogRepository) repository.authorizeEpisode(session.connection, target)
+                val episodes = when {
+                    repository is ParentalCatalogRepository -> repository.authorizeEpisode(session.connection, target)
+                    target.episode != null -> repository.series(session.connection, target.item).episodes
+                    else -> emptyList()
+                }
                 val progress = model.resumeProgress(target, session)
-                if (progress?.canResume == true) resumeRequest = ResumeRequest(target, progress, resolve)
-                else openPlayback(target, resolve, 0)
-            } catch (error: CancellationException) { throw error }
-            catch (error: Exception) { playbackError = safeMessage(error) }
-            finally { resolvingPlayback = false }
+                if (navigation.currentBackStackEntry !== origin) return@launch
+                if (action == StartAction.Ask && progress?.canResume == true) {
+                    resumeRequest = ResumeRequest(target, progress, resolve)
+                    return@launch
+                }
+                val sources = if (repository is ParentalCatalogRepository && !replay) {
+                    repository.playbackSources(session.connection, target, liveFormat(session))
+                } else listOf(resolve())
+                val source = sources.first()
+                val restart = action == StartAction.Restart || progress?.completed == true
+                if (restart) model.restartProgress(target, session)
+                if (navigation.currentBackStackEntry !== origin) return@launch
+                val position = if (!restart && progress?.canResume == true) progress.positionMs else 0
+                if (replacing != null) {
+                    replacing.pause()
+                    // Release the live connection before the navigation exit animation finishes.
+                    if (replacing.isLive) replacing.player.stop()
+                    if (target.episode != null) model.select(target)
+                }
+                model.preparePlayback(source, target, position, sources.drop(1), followingEpisode(target, episodes))
+
+                // A shortcut skips the episode picker on the way in, but Back must
+                // still find it. Never add a second copy for playback from details.
+                val previous = navigation.previousBackStackEntry?.destination?.route
+                val route = origin.destination.route
+                if (needsEpisodeList(route, target)) openDetails(target)
+                navigation.navigate("player") {
+                    if (route == "player") popUpTo("player") { inclusive = true }
+                    // Selecting a programme replaces the live player behind the guide.
+                    if (route == "guide/{id}" && previous == "player") popUpTo("player") { inclusive = true }
+                    launchSingleTop = true
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (navigation.currentBackStackEntry === origin) playbackError = safeMessage(error)
+            } finally {
+                pendingPlayback = null
+            }
         }
+        pendingPlayback = request
+        request.start()
     }
     fun playFromDetails(target: WatchTarget, restart: Boolean, resolve: () -> PlaybackSource) {
-        if (resolvingPlayback || resumeRequest != null) return
-        playbackError = null
-        resolvingPlayback = true
-        scope.launch {
-            try {
-                if (repository is ParentalCatalogRepository) repository.authorizeEpisode(session.connection, target)
-                val progress = model.resumeProgress(target, session)
-                openPlayback(target, resolve, if (!restart && progress?.canResume == true) progress.positionMs else 0,
-                    restart = restart || progress?.completed == true)
-            } catch (error: CancellationException) { throw error }
-            catch (error: Exception) { playbackError = safeMessage(error) }
-            finally { resolvingPlayback = false }
-        }
+        startPlayback(target, if (restart) StartAction.Restart else StartAction.Resume, resolve = resolve)
     }
     fun historySource(target: WatchTarget): PlaybackSource =
         target.episode?.let { repository.episodeStream(session.connection, it) }
@@ -146,15 +173,23 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
     fun openItem(item: CatalogItem) {
         if (item.type == ContentType.LIVE) startPlayback(WatchTarget(item)) {
             repository.stream(session.connection, item, liveFormat(session))
-        } else {
-            model.select(item)
-            navigation.navigate("details/${item.type.name}/${Uri.encode(item.id)}") { launchSingleTop = true }
+        } else openDetails(WatchTarget(item))
+    }
+    DisposableEffect(currentEntry) {
+        onDispose {
+            pendingPlayback?.cancel()
+            resumeRequest = null
+            playbackError = null
         }
     }
     resumeRequest?.let { request ->
         ResumeDialog(request.progress, cancel = { resumeRequest = null }, resume = {
-            resumeRequest = null; launchPlayback(request.target, request.resolve, request.progress.positionMs)
-        }, restart = { resumeRequest = null; launchPlayback(request.target, request.resolve, 0, restart = true) })
+            resumeRequest = null
+            startPlayback(request.target, StartAction.Resume, resolve = request.resolve)
+        }, restart = {
+            resumeRequest = null
+            startPlayback(request.target, StartAction.Restart, resolve = request.resolve)
+        })
     }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (resolvingPlayback) LinearProgressIndicator(Modifier.fillMaxWidth().statusBarsPadding())
@@ -164,10 +199,13 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                 TextButton(onClick = { playbackError = null }, modifier = Modifier.tvFocus().tvInitialFocus()) { Text(stringResource(R.string.dismiss)) }
             }
         }
+        ProvidePersonalLibrary(repository, session, history, policy.revision,
+            rememberLive = { model.channels = it }, openItem = ::openItem,
+            play = { target -> playFromDetails(target, restart = false) { historySource(target) } },
+            openEpisode = ::openDetails, active = currentEntry?.destination?.route == "home") {
         NavHost(navigation, startDestination = "home", modifier = Modifier.weight(1f),
             enterTransition = { fadeIn(tween(190)) }, exitTransition = { fadeOut(tween(130)) }) {
             composable("home") {
-                val history by model.history.collectAsStateWithLifecycle()
                 RefreshWatchHistory(model)
                 HomeScreen(session.connection.name, history,
                     browse = { navigation.navigate("browse/${it.name}/root") { launchSingleTop = true } },
@@ -176,13 +214,7 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                     guide = { navigation.navigate("guide_browse/root") { launchSingleTop = true } },
                     openHistory = { navigation.navigate("history") { launchSingleTop = true } },
                     downloads = { openDownloads(false) },
-                    favourites = { navigation.navigate("favourites") { launchSingleTop = true } },
                     resume = { target -> playFromDetails(target, restart = false) { historySource(target) } })
-            }
-            composable("favourites") {
-                ScreenFrame(stringResource(R.string.favourites), back = { navigation.popBackStack() }) {
-                    FavouritesScreen(repository, session.connection, favourites, policy.revision, false, ::openItem)
-                }
             }
             composable("search") {
                 key(policy.revision) {
@@ -198,7 +230,8 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                     SettingsScreen(account = { navigation.navigate("settings/account") }, server = { navigation.navigate("settings/server") },
                         parental = { navigation.navigate("settings/parental") }, viewing = { navigation.navigate("settings/viewing") },
                         downloads = { openDownloads(true) }, volumeLevelingEnabled = volumeLeveling,
-                        onVolumeLevelingChange = container.playbackPreferences::setVolumeLevelingEnabled)
+                        onVolumeLevelingChange = container.playbackPreferences::setVolumeLevelingEnabled,
+                        autoplayNext = autoplay, onAutoplayChange = container.playbackPreferences::setAutoplayNext)
                 }
             }
             composable("settings/viewing") {
@@ -226,20 +259,20 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                 }
             }
             composable("history") {
-                val history by model.history.collectAsStateWithLifecycle()
                 RefreshWatchHistory(model)
                 ScreenFrame(stringResource(R.string.watch_history), back = { navigation.popBackStack() }) {
                     WatchHistoryScreen(history, retry = { model.refreshHistory() }, play = { target ->
+                        if (target.item.type == ContentType.LIVE) model.channels = emptyList()
                         startPlayback(target) { historySource(target) }
-                    }, details = { openItem(it.item) }, loadMore = model::loadMoreHistory)
+                    }, details = ::openDetails, loadMore = model::loadMoreHistory)
                 }
             }
             composable("browse/{type}/{category}") { entry ->
                 val type = ContentType.valueOf(checkNotNull(entry.arguments?.getString("type")))
                 if (type == ContentType.LIVE) {
-                    LiveBrowser(repository, session, model, favourites, policy.revision, leave = { navigation.popBackStack() }) {
-                        model.select(it)
-                        navigation.navigate("guide/${Uri.encode(it.id)}")
+                    LiveBrowser(repository, session, model, policy.revision, leave = { navigation.popBackStack() }) {
+                        model.select(WatchTarget(it))
+                        navigation.navigate("guide/${Uri.encode(it.id)}") { launchSingleTop = true }
                     }
                     return@composable
                 }
@@ -268,7 +301,10 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                         Box(Modifier.weight(1f)) {
                             CatalogScreen(state, ContentType.LIVE, browser::load, browser::setQuery, browser::showAll, browser::loadAllItems,
                                 openCategory = { navigation.navigate("guide_browse/${Uri.encode(it)}") },
-                                openItem = { model.select(it); navigation.navigate("guide/${Uri.encode(it.id)}") },
+                                openItem = {
+                                    model.select(WatchTarget(it))
+                                    navigation.navigate("guide/${Uri.encode(it.id)}") { launchSingleTop = true }
+                                },
                                 highlight = { highlighted = it })
                         }
                         if (tv) highlighted?.let { channel ->
@@ -282,23 +318,28 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                     }
                 }
             }
-            composable("guide/{id}") {
-                val item = model.selectedItem?.takeIf { it.type == ContentType.LIVE }
+            composable("guide/{id}") { entry ->
+                val item = model.selection?.item?.takeIf {
+                    it.type == ContentType.LIVE && it.id == entry.arguments?.getString("id")
+                }
                 ScreenFrame(item?.title ?: stringResource(R.string.tv_guide), back = { navigation.popBackStack() },
-                    action = { if (item != null) FavouriteButton(favourites, item) }) {
+                    action = { if (item != null) FavouriteButton(item) }) {
                     if (item != null) {
                         val guide: GuideViewModel = viewModel(key = "guide:${policy.revision}", factory = viewModelFactory {
                             initializer { GuideViewModel(repository, session.connection, item) }
                         })
                         ProgrammeGuideScreen(guide, item,
                             watchLive = { startPlayback(WatchTarget(item)) { repository.stream(session.connection, item, liveFormat(session)) } },
-                            replay = { programme -> startPlayback(WatchTarget(item)) { repository.catchupStream(session.connection, item, programme) } })
+                            replay = { programme -> startPlayback(WatchTarget(item), replay = true) { repository.catchupStream(session.connection, item, programme) } })
                     } else Text(stringResource(R.string.select_title), Modifier.padding(24.dp))
                 }
             }
-            composable("details/{type}/{id}") {
-                val item = model.selectedItem
-                if (item != null) {
+            composable("details/{type}/{id}") { entry ->
+                val selected = model.selection?.takeIf {
+                    it.item.id == entry.arguments?.getString("id") && it.item.type.name == entry.arguments?.getString("type")
+                }
+                if (selected != null) {
+                    val item = selected.item
                     val details: DetailsViewModel = viewModel(key = "details:${policy.revision}", factory = viewModelFactory {
                         initializer { DetailsViewModel(repository, session.connection, item, container.playbackProgressStore) }
                     })
@@ -310,8 +351,7 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) { details.refreshProgress()?.join(); awaitCancellation() }
                     }
                     ScreenFrame((state.movie?.item?.title ?: state.series?.title ?: item.title)
-                        .ifBlank { stringResource(R.string.untitled) }, back = { navigation.popBackStack() },
-                        action = { FavouriteButton(favourites, item) }) {
+                        .ifBlank { stringResource(R.string.untitled) }, back = { navigation.popBackStack() }) {
                         val downloads: DownloadsViewModel = viewModel(factory = viewModelFactory { initializer { DownloadsViewModel(container.downloads) } })
                         val downloaded by container.downloads.store.entries.collectAsStateWithLifecycle()
                         val downloadState by downloads.state.collectAsStateWithLifecycle()
@@ -324,7 +364,7 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                                 download = { target -> downloads.enqueue(session.connection, target, repository) },
                                 downloaded = downloaded.filter { it.account == io.github.antocanza.iptvreceiver.data.accountKey(session.connection) }.map { it.target.key }.toSet(),
                                 downloadBusy = downloadState.busy,
-                                openDownloads = { openDownloads(false) }) }
+                                openDownloads = { openDownloads(false) }, returnEpisode = selected.episode) }
                         }
                     }
                 } else ScreenFrame(stringResource(R.string.app_name), back = { navigation.popBackStack() }) {
@@ -332,12 +372,15 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                 }
             }
             composable("player") { entry ->
-                val source = model.playbackSource
+                val source = remember(entry) { model.playbackSource }
                 if (source != null) {
                     val activity = LocalActivity.current
                     val context = LocalContext.current.applicationContext
                     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-                    val target = model.watchTarget
+                    val target = remember(entry) { model.watchTarget }
+                    val next = remember(entry) { model.nextEpisode }
+                    val previousChannel = remember(entry) { model.previousChannel }
+                    val channels = remember(entry) { model.channels }
                     val playback: PlaybackViewModel = viewModel(factory = viewModelFactory {
                         initializer {
                             val started: () -> Unit = { if (target != null) model.recordWatch(target, session) }
@@ -345,6 +388,11 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                                 livePlayer(container, repository, session, target.item, source, started)
                             } else ExoPlaybackEngine(context, source,
                                 volumeLevelingEnabled = container.playbackPreferences.volumeLevelingEnabled.value,
+                                alternatives = model.alternatives,
+                                resolveAlternatives = if (repository is ParentalCatalogRepository && target != null &&
+                                    target.item.type != ContentType.LIVE && model.alternatives.isNotEmpty()) {
+                                    { repository.playbackSources(session.connection, target) }
+                                } else null,
                                 onFirstPlayback = started)
                             PlaybackViewModel(engine, landscape, startPositionMs = model.playbackStartMs,
                                 onProgress = if (target != null && target.item.type != ContentType.LIVE) { progress ->
@@ -354,7 +402,7 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                     })
                     val requestedFullscreen by playback.fullscreen.collectAsStateWithLifecycle()
                     val fullscreen = tv || requestedFullscreen
-                    if (tv) LaunchedEffect(playback, entry) {
+                    LaunchedEffect(playback, entry) {
                         entry.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                             if (entry.savedStateHandle.remove<Boolean>("resumeAfterGuide") == true) {
                                 playback.player.play()
@@ -370,28 +418,48 @@ fun ReceiverNavigation(repository: CatalogRepository, session: Session, model: R
                             else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                     }
                     BackHandler(enabled = fullscreen && !tv) { changeFullscreen(false) }
+                    fun leavePlayer() {
+                        // Ignore a second key-up or click delivered during the exit animation.
+                        if (navigation.currentBackStackEntry === entry) navigation.popBackStack()
+                    }
                     ScreenFrame(source.title.ifBlank { stringResource(R.string.untitled) },
-                        back = { navigation.popBackStack() }, showLanguage = false, fullscreen = fullscreen) {
+                        back = { if (!playback.dismissChannels()) leavePlayer() }, showLanguage = false, fullscreen = fullscreen) {
+                        fun switchTo(replacement: WatchTarget) {
+                            if (navigation.currentBackStackEntry !== entry) return
+                            startPlayback(replacement, StartAction.Resume, replacing = playback) { historySource(replacement) }
+                        }
                         PlaybackScreen(playback, fullscreen, ::changeFullscreen, title = source.title,
-                            leavePlayer = { navigation.popBackStack() }, onGuide = target?.item
+                            target = target, repository = repository, connection = session.connection,
+                            channels = channels, previous = previousChannel,
+                            onChannelsLoaded = { if (navigation.currentBackStackEntry === entry) model.channels = it },
+                            onChannel = { switchTo(WatchTarget(it)) },
+                            leavePlayer = ::leavePlayer, onGuide = target?.item
                             ?.takeIf { it.type == ContentType.LIVE }?.let { channel -> {
-                                model.select(channel)
-                                if (navigation.previousBackStackEntry?.destination?.route == "guide/{id}") navigation.popBackStack()
+                                val previous = navigation.previousBackStackEntry
+                                if (previous?.destination?.route == "guide/{id}" && previous.arguments?.getString("id") == channel.id) navigation.popBackStack()
                                 else {
-                                    if (tv) {
-                                        entry.savedStateHandle["resumeAfterGuide"] = playback.player.playWhenReady
-                                        playback.pause()
-                                    }
-                                    navigation.navigate("guide/${Uri.encode(channel.id)}") {
-                                        if (!tv) popUpTo("player") { inclusive = true }
-                                    }
+                                    model.select(WatchTarget(channel))
+                                    entry.savedStateHandle["resumeAfterGuide"] = playback.player.playWhenReady
+                                    playback.pause()
+                                    navigation.navigate("guide/${Uri.encode(channel.id)}") { launchSingleTop = true }
                                 }
                             } })
+                        if (next != null && !inPip && entry === currentEntry && playbackError == null) {
+                            NextEpisodePrompt(playback.player, next, autoplay, resolvingPlayback,
+                                play = { switchTo(next) }, leave = ::leavePlayer)
+                        }
                     }
                 } else ScreenFrame(stringResource(R.string.app_name), back = { navigation.popBackStack() }) {
                     Text(stringResource(R.string.select_title_play), Modifier.padding(24.dp))
                 }
             }
+        }
+        }
+        // Back while resolving a slow stream cancels that action, keeping the
+        // selection in place. A late response cannot reopen the player.
+        BackHandler(enabled = resolvingPlayback || playbackError != null) {
+            pendingPlayback?.cancel()
+            playbackError = null
         }
     }
 }

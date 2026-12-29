@@ -1,0 +1,14 @@
+<resources>
+  <string name="player_live_list">Chaînes</string>
+  <string name="player_live_previous">Dernière chaîne</string>
+  <string name="player_live_channel_up">Chaîne suivante</string>
+  <string name="player_live_channel_down">Chaîne précédente</string>
+  <string name="player_live_next">À suivre</string>
+  <string name="player_live_no_schedule">Programme indisponible</string>
+  <string name="player_live_loading">Chargement des chaînes…</string>
+  <string name="player_live_no_channels">Aucune autre chaîne dans cette liste</string>
+  <string name="player_live_channel_error">Chargement des chaînes impossible</string>
+  <string name="player_live_remote_hint">↓ Chaînes · ← CH− · CH+ →</string>
+  <string name="player_track_scope_series">Mémorisé pour cette série</string>
+  <string name="player_track_scope_account">Par défaut pour ce compte</string>
+</resources>

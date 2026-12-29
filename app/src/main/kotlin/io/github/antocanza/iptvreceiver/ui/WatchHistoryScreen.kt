@@ -132,11 +132,15 @@ internal fun WatchHistoryScreen(state: HistoryState, retry: () -> Unit, play: (W
     val tv = LocalTv.current
     var rememberedRow by rememberSaveable { mutableStateOf<String?>(null) }
     var detailsFocused by rememberSaveable { mutableStateOf(false) }
-    val rows = remember(tv, byDay) {
-        if (!tv) emptyList() else byDay.flatMap { (day, entries) -> listOf("day-$day") + entries.map { it.rowKey } }
+    val touchOrigin = remember { rememberedRow }
+    var pendingPage by rememberSaveable { mutableStateOf<Int?>(null) }
+    val firstNewRow = pendingPage?.takeUnless { state.busy || state.failed }?.let { state.entries.getOrNull(it)?.rowKey }
+    val rows = remember(tv, byDay, touchOrigin) {
+        if (!tv && touchOrigin == null) emptyList()
+        else byDay.flatMap { (day, entries) -> listOf("day-$day") + entries.map { it.rowKey } }
     }
-    val activeRow = if (tv) rememberedRow?.takeIf { it in rows } ?: state.entries.firstOrNull()?.rowKey else null
-    val restore = activeRow?.takeUnless { state.busy || state.failed }?.let { it to rows.indexOf(it) }
+    val activeRow = if (tv) firstNewRow ?: rememberedRow?.takeIf { it in rows } ?: state.entries.firstOrNull()?.rowKey else null
+    val restore = (activeRow ?: touchOrigin)?.takeUnless { state.busy || state.failed }?.let { it to rows.indexOf(it) }
     LibraryGrid(singleColumn = tv || state.entries.size <= 1, restore = restore) {
         if (state.busy) item(span = { GridItemSpan(maxLineSpan) }) { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (state.failed) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -155,15 +159,27 @@ internal fun WatchHistoryScreen(state: HistoryState, retry: () -> Unit, play: (W
             }
             items(entries, key = { it.rowKey }) { entry ->
                 val active = !state.failed && entry.rowKey == activeRow
-                HistoryCard(entry, time.format(Instant.ofEpochMilli(entry.watchedAtMillis)), play, details,
-                    active, detailsFocused && rememberedRow == activeRow) { secondary ->
+                HistoryCard(entry, time.format(Instant.ofEpochMilli(entry.watchedAtMillis)),
+                    play = {
+                        rememberedRow = entry.rowKey
+                        play(it)
+                    },
+                    details = {
+                        rememberedRow = entry.rowKey
+                        details(it)
+                    },
+                    active = active, detailsFocused = detailsFocused && rememberedRow == activeRow) { secondary ->
+                    if (entry.rowKey == firstNewRow) pendingPage = null
                     rememberedRow = entry.rowKey
                     detailsFocused = secondary
                 }
             }
         }
         if (state.hasMore) item(span = { GridItemSpan(maxLineSpan) }) {
-            OutlinedButton(onClick = loadMore, enabled = !state.busy, modifier = Modifier.fillMaxWidth().tvFocus()) {
+            OutlinedButton(onClick = {
+                if (tv) pendingPage = state.entries.size
+                loadMore()
+            }, enabled = !state.busy, modifier = Modifier.fillMaxWidth().tvFocus()) {
                 Text(stringResource(R.string.watch_load_more))
             }
         }

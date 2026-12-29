@@ -71,7 +71,7 @@ class DisplayPlayerView @JvmOverloads constructor(context: Context, attrs: Attri
 @Composable
 internal fun PlaybackTools(model: PlaybackViewModel, onGuide: (() -> Unit)?, visible: Boolean = true,
     onPictureInPicture: (() -> Unit)? = null, title: String = "", back: (() -> Unit)? = null,
-    firstTool: FocusRequester? = null) {
+    firstTool: FocusRequester? = null, onChannels: (() -> Unit)? = null) {
     val player = model.player
     val display by model.display.collectAsStateWithLifecycle()
     var tracks by remember(player) { mutableStateOf(player.currentTracks) }
@@ -81,7 +81,8 @@ internal fun PlaybackTools(model: PlaybackViewModel, onGuide: (() -> Unit)?, vis
         val listener = object : Player.Listener {
             override fun onTracksChanged(value: Tracks) {
                 tracks = value
-                if (value.groups.none { it.type == C.TRACK_TYPE_TEXT } && dialog == "subtitles") dialog = null
+                if (dialog == "subtitles" && value.groups.none { it.type == C.TRACK_TYPE_TEXT }) dialog = null
+                if (dialog == "audio" && value.groups.none { it.type == C.TRACK_TYPE_AUDIO }) dialog = null
             }
             override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
                 speed = playbackParameters.speed
@@ -99,6 +100,7 @@ internal fun PlaybackTools(model: PlaybackViewModel, onGuide: (() -> Unit)?, vis
         val multiAudio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.sumOf { it.length } > 1
         val captionsOn = tracks.isTypeSelected(C.TRACK_TYPE_TEXT)
         PlaybackToolbar(listOfNotNull(
+            if (onChannels != null) PlaybackAction(R.drawable.ic_live_tv, stringResource(R.string.player_live_list), onClick = onChannels) else null,
             PlaybackAction(R.drawable.ic_clock, stringResource(R.string.player_speed), caption = rate,
                 stateLabel = rate) { dialog = "speed" },
             if (subtitles) PlaybackAction(R.drawable.ic_subtitles, stringResource(R.string.player_subtitles),
@@ -155,13 +157,25 @@ internal fun PlaybackTools(model: PlaybackViewModel, onGuide: (() -> Unit)?, vis
             val context = LocalContext.current
             val resources = LocalResources.current
             val type = if (dialog == "subtitles") C.TRACK_TYPE_TEXT else C.TRACK_TYPE_AUDIO
-            val title = stringResource(if (type == C.TRACK_TYPE_TEXT) R.string.player_subtitles else R.string.player_audio)
-            DisposableEffect(player, context, resources, title, type) {
+            val memory = model.trackMemory
+            val title = stringResource(if (type == C.TRACK_TYPE_TEXT) R.string.player_subtitles else R.string.player_audio) +
+                if (memory == null) "" else "\n" + stringResource(if (memory.forSeries) R.string.player_track_scope_series
+                    else R.string.player_track_scope_account)
+            DisposableEffect(player, context, resources, title, type, tracks) {
                 val names = DefaultTrackNameProvider(resources)
                 val labels = java.util.IdentityHashMap<Format, String>()
-                val formats = tracks.groups.filter { it.type == type }.flatMap { group -> (0 until group.length).map(group::getTrackFormat) }
+                val groups = tracks.groups.filter { it.type == type }
+                val formats = groups.flatMap { group -> (0 until group.length).map(group::getTrackFormat) }
                 formats.forEachIndexed { index, format -> labels[format] = resources.getString(R.string.player_track_number, index + 1, names.getTrackName(format)) }
-                val selector = TrackSelectionDialogBuilder(context, title, player, type)
+                val builder = if (memory == null) TrackSelectionDialogBuilder(context, title, player, type)
+                else TrackSelectionDialogBuilder(context, title, groups) { disabled, overrides ->
+                    memory.select(type, disabled, overrides.values.firstOrNull())
+                }.apply {
+                    val selectedTrack = player.trackSelectionParameters.overrides.values.firstOrNull { it.type == type }
+                        ?: memory.restoredSelection(type, groups)
+                    if (selectedTrack != null) setOverride(selectedTrack)
+                }
+                val selector = builder
                     .setTrackNameProvider { format -> labels[format] ?: names.getTrackName(format) }
                     .setShowDisableOption(type == C.TRACK_TYPE_TEXT)
                     .setIsDisabled(type in player.trackSelectionParameters.disabledTrackTypes)

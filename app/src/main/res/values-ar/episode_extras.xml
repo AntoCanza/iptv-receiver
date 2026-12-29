@@ -1,0 +1,6 @@
+<resources>
+  <string name="next_episode">الحلقة التالية</string>
+  <string name="autoplay_next">تشغيل الحلقة التالية تلقائيًا</string>
+  <string name="autoplay_next_help">تبدأ الحلقة التالية بعد 10 ثوانٍ من انتهاء الحلقة الحالية. اضغط على رجوع لعرض الحلقات.</string>
+  <string name="autoplay_in">تبدأ خلال %1$d ث</string>
+</resources>

@@ -20,11 +20,77 @@ import androidx.media3.exoplayer.hls.HlsDataSourceFactory
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import io.github.antocanza.iptvreceiver.data.StreamDataSourceFactory
 import io.github.antocanza.iptvreceiver.data.LiveManifestSession
+import io.github.antocanza.iptvreceiver.model.FailureReason
 import io.github.antocanza.iptvreceiver.model.PlaybackSource
+import io.github.antocanza.iptvreceiver.model.ProviderException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+
+private const val MIN_BUFFER_MS = 60_000
+private const val MAX_BUFFER_MS = 90_000
+private const val LIVE_MAX_BUFFER_MS = 120_000
+
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun playbackLoadControl(isLive: Boolean): DefaultLoadControl =
+    DefaultLoadControl.Builder()
+        .setBufferDurationsMsForStreaming(
+            MIN_BUFFER_MS, if (isLive) LIVE_MAX_BUFFER_MS else MAX_BUFFER_MS,
+            if (isLive) 1_500 else DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+            if (isLive) 4_000 else DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+        )
+        .setBufferDurationsMsForLocalPlayback(
+            MIN_BUFFER_MS, MAX_BUFFER_MS,
+            DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_FOR_LOCAL_PLAYBACK_MS,
+            DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_FOR_LOCAL_PLAYBACK_MS,
+        )
+        // Keep Media3's track-based budget for on-demand media, including high-bitrate video.
+        .apply { if (isLive) setTargetBufferBytes(56 * 1024 * 1024) }
+        .setPrioritizeTimeOverSizeThresholds(false)
+        .build()
+
+/** Keep the chosen quality across reconnects, but never cache a grant to open a stream. */
+internal class PlaybackVariants(
+    private val source: PlaybackSource,
+    alternatives: List<PlaybackSource>,
+    private val resolveLive: ((Boolean) -> List<PlaybackSource>)?,
+    private val resolveAlternatives: (() -> List<PlaybackSource>)?,
+) {
+    private val fixed = listOf(source) + alternatives
+    private var index = 0
+    private var ts = false
+    private var selected = source
+
+    private fun choices(): List<PlaybackSource> {
+        val resolved = if (source.isLive) resolveLive?.invoke(ts) else resolveAlternatives?.invoke()
+        return (resolved ?: fixed).filter { it.isLive == source.isLive }.distinctBy { it.url }
+            .ifEmpty { throw ProviderException(FailureReason.INVALID_STREAM) }
+    }
+
+    fun live(useTs: Boolean): PlaybackSource {
+        ts = useTs
+        val allowed = choices()
+        // A catalog refresh can remove a variant between attempts.
+        return allowed.getOrElse(index) { allowed.first() }.also { selected = it }
+    }
+
+    fun checkFiniteSource() {
+        // A manual Retry must not reopen an old URL after a policy change rejected a fallback.
+        if (resolveAlternatives != null && choices().none { it.url == selected.url }) {
+            throw ProviderException(FailureReason.PARENTAL_BLOCKED)
+        }
+    }
+
+    fun next(): PlaybackSource? {
+        val allowed = choices()
+        while (index < allowed.lastIndex) {
+            val candidate = allowed[++index]
+            if (candidate.url != selected.url) return candidate.also { selected = it }
+        }
+        return null
+    }
+}
 
 @androidx.annotation.OptIn(UnstableApi::class)
 class ExoPlaybackEngine(
@@ -32,8 +98,10 @@ class ExoPlaybackEngine(
     source: PlaybackSource,
     localUri: Uri? = null,
     volumeLevelingEnabled: Boolean = true,
-    private val resolveLive: ((Boolean) -> PlaybackSource)? = null,
+    resolveLive: ((Boolean) -> List<PlaybackSource>)? = null,
     canSwitchToTs: Boolean = false,
+    alternatives: List<PlaybackSource> = emptyList(),
+    resolveAlternatives: (() -> List<PlaybackSource>)? = null,
     onFirstPlayback: () -> Unit = {},
 ) : PlaybackEngine {
     override val isLive = source.isLive
@@ -50,6 +118,7 @@ class ExoPlaybackEngine(
 
     init {
         require(localUri == null || (!source.isLive && localUri.scheme in setOf("file", "content")))
+        val variants = PlaybackVariants(source, alternatives, resolveLive, resolveAlternatives)
         val http = DefaultHttpDataSource.Factory().setUserAgent("IPTVReceiver/0.1")
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(if (source.isLive) 5_000 else 15_000)
@@ -62,12 +131,6 @@ class ExoPlaybackEngine(
         }
         val mediaSources = DefaultMediaSourceFactory(dataSources)
         if (source.isLive) mediaSources.setLoadErrorHandlingPolicy(LiveLoadErrorPolicy())
-        val loadControl = if (source.isLive) DefaultLoadControl.Builder()
-            // Start promptly. The byte cap bounds the larger forward window at high bitrates.
-            .setBufferDurationsMsForStreaming(60_000, 120_000, 1_500, 4_000)
-            .setTargetBufferBytes(56 * 1024 * 1024)
-            .setPrioritizeTimeOverSizeThresholdsForStreaming(false)
-            .build() else DefaultLoadControl()
         val renderers = if (volumeLevelingEnabled) LevelingRenderersFactory(context.applicationContext)
             else DefaultRenderersFactory(context.applicationContext)
         player = ExoPlayer.Builder(context.applicationContext)
@@ -75,7 +138,7 @@ class ExoPlaybackEngine(
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
             .setMediaSourceFactory(mediaSources)
-            .setLoadControl(loadControl)
+            .setLoadControl(playbackLoadControl(source.isLive))
             .build().apply {
                 addListener(FirstPlaybackListener(onFirstPlayback))
                 if (source.isLive) addAnalyticsListener(object : AnalyticsListener {
@@ -87,7 +150,7 @@ class ExoPlaybackEngine(
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
                 setHandleAudioBecomingNoisy(true)
             }
-        fun setSource(selected: PlaybackSource) {
+        fun setSource(selected: PlaybackSource, positionMs: Long = 0) {
             val uri = localUri ?: selected.url.toUri()
             val mediaItem = MediaItem.Builder().setUri(uri).apply {
                 if (isLive) setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(30_000).build())
@@ -103,16 +166,28 @@ class ExoPlaybackEngine(
                 player.setMediaSource(hls.createMediaSource(mediaItem), true)
             } else {
                 liveFormat = if (uri.path?.endsWith(".ts", ignoreCase = true) == true) "TS" else "—"
-                player.setMediaItem(mediaItem, true)
+                if (positionMs > 0) player.setMediaItem(mediaItem, positionMs)
+                else player.setMediaItem(mediaItem, true)
             }
         }
         // Finite sources must be attached before applying the saved position. Live
         // sources are attached once by prepareAndPlay and again only on recovery.
         if (!isLive) setSource(source)
-        recovery = LivePlaybackRecovery(player, isLive, scope, canSwitchToTs && resolveLive != null, reloadStream = { useTs ->
-            setSource(resolveLive?.invoke(useTs) ?: source)
+        fun nextVariant(): Boolean {
+            val next = variants.next() ?: return false
+            val position = if (isLive) 0L else player.currentPosition.coerceAtLeast(0)
+            setSource(next, position)
             player.prepare()
-        })
+            return true
+        }
+        val allowFallback = localUri == null && (resolveLive != null || resolveAlternatives != null || alternatives.isNotEmpty())
+        recovery = LivePlaybackRecovery(player, isLive, scope, canSwitchToTs && resolveLive != null,
+            nextVariant = if (allowFallback) ::nextVariant else null,
+            checkFiniteSource = if (localUri == null && resolveAlternatives != null) variants::checkFiniteSource else null,
+        ) { useTs ->
+            setSource(variants.live(useTs))
+            player.prepare()
+        }
         screenAwake = PlaybackScreenAwake(player, recovery.state, scope)
     }
 

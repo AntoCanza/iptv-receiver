@@ -13,6 +13,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
@@ -41,13 +43,10 @@ import io.github.antocanza.iptvreceiver.data.WatchTarget
 import io.github.antocanza.iptvreceiver.model.ContentType
 import kotlinx.coroutines.launch
 
-// Only use the session's filtered history. The latest episode takes precedence, even if it is finished.
-internal fun continueWatching(history: HistoryState): List<WatchHistoryEntry> {
-    if (history.failed) return emptyList()
-    return history.entries.asSequence().filter { it.target.item.type != ContentType.LIVE }
-        .distinctBy { it.target.item.type to it.target.item.id }
-        .filter { it.progress?.canResume == true }.take(8).toList()
-}
+internal fun continueWatching(history: HistoryState): List<WatchHistoryEntry> = resumeShelf(history, LibraryState())
+
+// Each series owns just one tile, even after the viewer changes episode in its details.
+private val WatchHistoryEntry.shelfKey get() = "resume:${target.item.type.name}:${target.item.id}"
 
 @DrawableRes
 internal fun ContentType.symbol() = when (this) {
@@ -64,10 +63,13 @@ internal fun ReceiverBrand(modifier: Modifier = Modifier) {
 @Composable
 internal fun HomeScreen(connectionName: String, history: HistoryState, browse: (ContentType) -> Unit,
     search: () -> Unit, settings: () -> Unit, guide: () -> Unit, openHistory: () -> Unit, downloads: () -> Unit,
-    favourites: () -> Unit, resume: (WatchTarget) -> Unit) {
-    val recent = remember(history) { continueWatching(history) }
+    resume: (WatchTarget) -> Unit) {
+    val library = LocalPersonalLibrary.current
+    val recent = remember(history, library?.state?.next, library?.state?.data?.hidden) {
+        if (library == null) continueWatching(history) else resumeShelf(history, library.state)
+    }
     if (LocalTv.current) {
-        TvHome(connectionName, recent, browse, search, settings, guide, openHistory, downloads, favourites, resume)
+        TvHome(connectionName, recent, browse, search, settings, guide, openHistory, downloads, library?.play ?: resume)
         return
     }
     val colors = MaterialTheme.colorScheme
@@ -97,7 +99,7 @@ internal fun HomeScreen(connectionName: String, history: HistoryState, browse: (
                     Text(connectionName, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                ActionIcon(R.drawable.ic_star, stringResource(R.string.favourites), onClick = favourites)
+                MyLists(compact = !wide || width < 900.dp)
                 if (tablet) {
                     FilledTonalButton(onClick = search, modifier = Modifier.heightIn(min = 48.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.surfaceContainerHighest,
@@ -187,8 +189,8 @@ internal fun HomeScreen(connectionName: String, history: HistoryState, browse: (
                 val space = width - inset * 2
                 val tile = (space - gap * (slots - 1)) / slots
                 LazyRow(state = shelf, horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    items(recent, key = { it.target.key.joinToString("\u0000") }) { entry ->
-                        ResumeTile(entry, tile, resume)
+                    items(recent, key = { it.shelfKey }) { entry ->
+                        ResumeTile(entry, tile, library?.play ?: resume)
                     }
                 }
             }
@@ -200,13 +202,17 @@ internal fun HomeScreen(connectionName: String, history: HistoryState, browse: (
 @Composable
 private fun TvHome(connectionName: String, recent: List<WatchHistoryEntry>, browse: (ContentType) -> Unit,
     search: () -> Unit, settings: () -> Unit, guide: () -> Unit, history: () -> Unit, downloads: () -> Unit,
-    favourites: () -> Unit, resume: (WatchTarget) -> Unit) {
+    resume: (WatchTarget) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val first = ContentType.LIVE.name
     var last by rememberSaveable { mutableStateOf(first) }
-    val start = remember { last }
-    val ids = recent.map { "resume:" + it.target.key.joinToString("\u0000") }
-    val target = if (start.startsWith("resume:") && start !in ids) first else start
+    var lastSlot by rememberSaveable { mutableIntStateOf(0) }
+    var start by remember { mutableStateOf(last) }
+    val ids = recent.map { it.shelfKey }
+    val target = if (start.startsWith("resume:") && start !in ids) {
+        // A completed title may have disappeared. Stay on the shelf, or its history shortcut.
+        ids.getOrNull(lastSlot) ?: ids.lastOrNull() ?: R.string.watch_history.toString()
+    } else start
     val gap = 16.dp
     BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF13243D), colors.background)))
         .safeDrawingPadding().padding(horizontal = 38.dp)) {
@@ -222,10 +228,7 @@ private fun TvHome(connectionName: String, recent: List<WatchHistoryEntry>, brow
                     Text(connectionName, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                ActionIcon(R.drawable.ic_star, stringResource(R.string.favourites), Modifier.tvInitialFocus(target == "favourites")) {
-                    last = "favourites"
-                    favourites()
-                }
+                MyLists(compact = width < 820.dp, focus = target == "lists") { last = "lists" }
                 FilledTonalButton(onClick = { last = "search"; search() }, shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.tvFocus().tvInitialFocus(target == "search").heightIn(min = 48.dp)) {
                     Icon(painterResource(R.drawable.ic_search), null)
@@ -261,15 +264,29 @@ private fun TvHome(connectionName: String, recent: List<WatchHistoryEntry>, brow
                 }
             }
             if (recent.isNotEmpty()) {
-                Text(stringResource(R.string.continue_watching), style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.semantics { heading() })
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.continue_watching), style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f).semantics { heading() })
+                    Text(stringResource(R.string.library_hold_hide), style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant)
+                }
                 // This shelf is capped at eight. Keep all focus targets attached during reordering.
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     val slots = minOf(recent.size, 3)
                     val tile = (width - gap * (slots - 1)) / slots
                     recent.forEachIndexed { index, entry ->
                         val id = ids[index]
-                        ResumeTile(entry, tile, { last = id; resume(it) }, Modifier.tvFocus().tvInitialFocus(id == target))
+                        key(id) {
+                            ResumeTile(entry, tile, {
+                                last = id
+                                lastSlot = index
+                                resume(it)
+                            }, Modifier.tvFocus().tvInitialFocus(id == target)) {
+                                start = id
+                                last = id
+                                lastSlot = index
+                            }
+                        }
                     }
                 }
             }
@@ -317,31 +334,41 @@ private fun Destination(type: ContentType, minHeight: Dp, wide: Boolean, modifie
 }
 
 @Composable
-private fun ResumeTile(entry: WatchHistoryEntry, width: Dp, resume: (WatchTarget) -> Unit, modifier: Modifier = Modifier) {
+private fun ResumeTile(entry: WatchHistoryEntry, width: Dp, resume: (WatchTarget) -> Unit,
+    modifier: Modifier = Modifier, rememberSelection: () -> Unit = {}) {
     val target = entry.target
-    val progress = checkNotNull(entry.progress)
+    val progress = entry.progress
+    var hiding by remember(entry.shelfKey) { mutableStateOf(false) }
+    val hide = stringResource(R.string.library_hide)
+    fun options() { rememberSelection(); hiding = true }
+    if (hiding) HideResume(entry) { hiding = false }
     val colors = MaterialTheme.colorScheme
-    Surface(onClick = { resume(target) }, modifier = modifier.width(width),
+    Surface(modifier = modifier.width(width).titleActions({ resume(target) }, ::options, hide),
         color = colors.surfaceContainer, shape = MaterialTheme.shapes.medium) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(40.dp).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_play), stringResource(R.string.resume_action), tint = colors.onPrimary)
+                Icon(painterResource(R.drawable.ic_play),
+                    stringResource(if (progress == null) R.string.play else R.string.resume_action), tint = colors.onPrimary)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(target.item.title.ifBlank { stringResource(R.string.untitled) },
                     style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val subtitle = target.episode?.let { stringResource(R.string.watch_continue_episode, it.season, it.number) }
-                    ?: stringResource(R.string.watch_resume_at, formatWatchTime(progress.positionMs))
-                val duration = progress.durationMs
-                val secondary = if (width > 460.dp && duration != null) subtitle + " · " +
+                val subtitle = target.episode?.let {
+                    stringResource(if (progress == null) R.string.library_next else R.string.watch_continue_episode, it.season, it.number)
+                } ?: stringResource(R.string.watch_resume_at, formatWatchTime(progress?.positionMs ?: 0))
+                val duration = progress?.durationMs
+                val secondary = if (width > 460.dp && progress != null && duration != null) subtitle + " · " +
                     stringResource(R.string.watch_remaining, formatWatchTime(duration - progress.positionMs)) else subtitle
                 Text(secondary, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (duration != null && duration > 0) {
+                if (progress != null && duration != null && duration > 0) {
                     LinearProgressIndicator(progress = { (progress.positionMs.toFloat() / duration).coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp), drawStopIndicator = {})
                 }
+            }
+            if (!LocalTv.current) IconButton(onClick = ::options) {
+                Icon(painterResource(R.drawable.ic_visibility_off), hide)
             }
         }
     }

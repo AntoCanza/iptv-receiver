@@ -19,6 +19,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import io.github.antocanza.iptvreceiver.data.ParentalControls
 import io.github.antocanza.iptvreceiver.data.ParentalCatalogRepository
+import io.github.antocanza.iptvreceiver.data.CachedCatalogRepository
+import io.github.antocanza.iptvreceiver.data.DeviceQuality
 import io.github.antocanza.iptvreceiver.model.CatalogRepository
 import io.github.antocanza.iptvreceiver.provider.XtreamCatalogRepository
 
@@ -26,7 +28,10 @@ class ReceiverApplication : Application() {
     override fun onCreate() { super.onCreate(); scheduleCacheCleanup(this) }
     val unfilteredRepository: CatalogRepository by lazy { XtreamCatalogRepository() }
     val parentalControls by lazy { ParentalControls(filesDir.resolve("parental-controls/settings.bin")) }
-    val repository: CatalogRepository by lazy { ParentalCatalogRepository(unfilteredRepository, parentalControls) }
+    val repository: CatalogRepository by lazy {
+        val cached = CachedCatalogRepository(unfilteredRepository, cacheDir.resolve("catalog-v1"), persistenceScope)
+        ParentalCatalogRepository(cached, parentalControls, DeviceQuality(this), Dispatchers.Default)
+    }
     val connectionStore by lazy { ConnectionStore(this) }
     internal val playbackPreferences by lazy { PlaybackPreferences(getSharedPreferences("playback", MODE_PRIVATE)) }
     private val viewingStore by lazy { ViewingStore(this) }

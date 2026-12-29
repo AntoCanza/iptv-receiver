@@ -1,47 +1,34 @@
 package io.github.antocanza.iptvreceiver.data
 
-import android.content.SharedPreferences
-import androidx.core.content.edit
+import android.content.Context
 import io.github.antocanza.iptvreceiver.model.CatalogItem
 import io.github.antocanza.iptvreceiver.model.CatalogRepository
-import io.github.antocanza.iptvreceiver.model.ContentType
 import io.github.antocanza.iptvreceiver.model.ProviderConnection
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONException
 
-internal val CatalogItem.favouriteKey get() = "${type.name}:$id"
-
-internal suspend fun CatalogRepository.favourites(connection: ProviderConnection, keys: Set<String>): List<CatalogItem> {
-    val found = mutableMapOf<String, CatalogItem>()
-    for (type in ContentType.entries) {
-        val prefix = "${type.name}:"
-        val ids = keys.mapNotNullTo(mutableSetOf()) { key -> key.takeIf { it.startsWith(prefix) }?.removePrefix(prefix) }
-        if (ids.isEmpty()) continue
-        val matches = if (this is ParentalCatalogRepository) savedItems(connection, type, ids)
-            else items(connection, type, null).filter { it.id in ids }
-        for (item in matches) found[item.favouriteKey] = item
+/** Read the old, account-scoped preference without changing it, even on an interrupted import. */
+internal fun Context.legacyFavouriteKeys(account: String): List<String> {
+    val raw = getSharedPreferences("favourites", Context.MODE_PRIVATE).getString(account, null) ?: return emptyList()
+    val saved = try {
+        JSONArray(raw)
+    } catch (_: JSONException) {
+        return emptyList()
     }
-    return keys.mapNotNull(found::get)
+    return (0 until saved.length()).mapNotNull { saved.opt(it) as? String }
 }
 
-/** Only ordered, typed identifiers live on disk. Labels and playback rights always come from the catalog. */
-internal class Favourites(private val settings: SharedPreferences, connection: ProviderConnection) {
-    private val account = accountKey(connection)
-    private val selected = MutableStateFlow(try {
-        val saved = JSONArray(settings.getString(account, "[]") ?: "[]")
-        List(saved.length()) { saved.getString(it) }.toSet()
-    } catch (_: JSONException) {
-        emptySet()
-    })
-    val keys = selected.asStateFlow()
-
-    fun toggle(item: CatalogItem) {
-        val current = selected.value
-        val id = item.favouriteKey
-        val updated = if (id in current) current - id else current + id
-        settings.edit { putString(account, JSONArray(updated).toString()) }
-        selected.value = updated
+/** Resolve stored IDs in their original order, including older IDs now grouped under another quality. */
+internal suspend fun CatalogRepository.resolveLibraryItems(
+    connection: ProviderConnection,
+    keys: Collection<LibraryRef>,
+): List<CatalogItem> {
+    val found = mutableMapOf<LibraryRef, CatalogItem>()
+    for ((type, refs) in keys.groupBy { it.type }) {
+        val ids = refs.mapTo(linkedSetOf()) { it.id }
+        val matches = if (this is ParentalCatalogRepository) savedItems(connection, type, ids)
+            else items(connection, type, null).filter { it.id in ids }
+        matches.associateByTo(found) { it.libraryRef }
     }
+    return keys.mapNotNull(found::get)
 }

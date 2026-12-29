@@ -2,6 +2,8 @@ package io.github.antocanza.iptvreceiver.playback
 
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.C
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import io.github.antocanza.iptvreceiver.data.InvalidStreamSchemeException
@@ -12,6 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import java.security.cert.CertificateException
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
@@ -23,11 +26,14 @@ internal class LivePlaybackRecovery(
     private val isLive: Boolean,
     private val scope: CoroutineScope,
     private val canSwitchToTs: Boolean = false,
+    private val nextVariant: (() -> Boolean)? = null,
+    private val checkFiniteSource: (() -> Unit)? = null,
     private val reloadStream: (Boolean) -> Unit,
 ) : Player.Listener {
     private val mutableState = MutableStateFlow(PlaybackRecoveryState.NONE)
     val state = mutableState.asStateFlow()
     private var reconnectJob: Job? = null
+    private var variantJob: Job? = null
     private var bufferingJob: Job? = null
     private var stablePlaybackJob: Job? = null
     private var attempts = 0
@@ -45,21 +51,28 @@ internal class LivePlaybackRecovery(
     fun prepareAndPlay() {
         cancelPending()
         attempts = 0
+        flowing = false
         useTs = false
         mutableState.value = PlaybackRecoveryState.NONE
-        if (isLive && !reload()) return
-        if (!isLive) player.prepare()
-        player.play()
+        if (prepareSource()) player.play()
     }
 
-    private fun reload(): Boolean = try {
-        reloadStream(useTs)
+    private fun prepareSource(): Boolean = try {
+        if (isLive) reloadStream(useTs) else {
+            checkFiniteSource?.invoke()
+            player.prepare()
+        }
         true
     } catch (_: ProviderException) {
-        // The channel may no longer be allowed after a policy change.
+        stopRejectedSource()
+        false
+    }
+
+    private fun stopRejectedSource() {
+        // A catalog refresh or policy change can revoke access between attempts.
+        cancelPending()
         player.stop()
         mutableState.value = PlaybackRecoveryState.FAILED
-        false
     }
 
     fun pause() {
@@ -75,7 +88,61 @@ internal class LivePlaybackRecovery(
     }
 
     override fun onPlayerError(error: PlaybackException) {
-        if (!isLive || released) return
+        if (released) return
+        // An error takes precedence over a queued audio-only track notification.
+        variantJob?.cancel()
+        variantJob = null
+        if (nextVariant != null && player.playWhenReady && canTryAlternative(error)) {
+            tryAlternative { handleFailure(error) }
+        } else handleFailure(error)
+    }
+
+    override fun onTracksChanged(tracks: Tracks) {
+        if (nextVariant == null || released || !player.playWhenReady || player.playerError != null ||
+            mutableState.value == PlaybackRecoveryState.FAILED) return
+        // A player may report READY with audio only when all video tracks exceed the decoder.
+        if (tracks.containsType(C.TRACK_TYPE_VIDEO) && !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO)) {
+            tryAlternative {}
+        }
+    }
+
+    private fun tryAlternative(exhausted: () -> Unit) {
+        if (variantJob != null) return
+        variantJob = scope.launch {
+            // Media3 dispatches IDLE immediately after the error, before a replacement can prepare.
+            yield()
+            variantJob = null
+            if (!released && player.playWhenReady && !switchVariant()) exhausted()
+        }
+    }
+
+    /** False means the quality list is exhausted and normal live recovery can proceed. */
+    private fun switchVariant(): Boolean {
+        val before = interruptions
+        try {
+            if (nextVariant?.invoke() != true) return false
+        } catch (_: ProviderException) {
+            stopRejectedSource()
+            return true
+        }
+        reconnectJob?.cancel()
+        reconnectJob = null
+        attempts = 0
+        mutableState.value = PlaybackRecoveryState.NONE
+        if (isLive) {
+            // Replacing the item can synchronously deliver BUFFERING, or remain in BUFFERING.
+            if (flowing && interruptions == before) interruptions++
+            flowing = false
+            reconnects++
+            bufferingJob?.cancel()
+            bufferingJob = null
+            if (player.playbackState == Player.STATE_BUFFERING) watchBuffering()
+        }
+        return true
+    }
+
+    private fun handleFailure(error: PlaybackException) {
+        if (!isLive) return
         val tryAlternate = canSwitchToTs && !useTs && error.errorCode in setOf(
             PlaybackException.ERROR_CODE_DECODING_FAILED,
             PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
@@ -93,7 +160,7 @@ internal class LivePlaybackRecovery(
         bufferingJob = null
         when (playbackState) {
             Player.STATE_IDLE -> Unit // An error's queued reconnect must survive its IDLE event.
-            Player.STATE_ENDED -> reconnect()
+            Player.STATE_ENDED -> if (nextVariant != null && player.playWhenReady) tryAlternative { reconnect() } else reconnect()
             Player.STATE_BUFFERING -> {
                 if (flowing && player.playWhenReady) interruptions++
                 flowing = false
@@ -197,19 +264,23 @@ internal class LivePlaybackRecovery(
                     onIsPlayingChanged(true)
                     return@launch
                 }
+                // Do not discard buffered media for a lower quality if loading has just resumed.
+                if (stalledBuffer != null && switchVariant()) return@launch
                 if (alternate) useTs = true
                 if (flowing) interruptions++
                 flowing = false
                 reconnects++
                 // Recreate the source at its default position. prepare() alone can retain EOF or
                 // a stale HLS playlist; resuming a progressive live stream's byte offset also fails.
-                if (!reload()) return@launch
+                if (!prepareSource()) return@launch
                 if (player.playbackState == Player.STATE_BUFFERING) watchBuffering()
             }
         }
     }
 
     private fun cancelPending() {
+        variantJob?.cancel()
+        variantJob = null
         reconnectJob?.cancel()
         reconnectJob = null
         bufferingJob?.cancel()
@@ -218,7 +289,7 @@ internal class LivePlaybackRecovery(
         stablePlaybackJob = null
     }
 
-    private fun isRetryable(error: PlaybackException, tryAlternate: Boolean): Boolean {
+    private fun isRetryable(error: PlaybackException, tryAlternate: Boolean = false): Boolean {
         val causes = generateSequence(error as Throwable) { it.cause }.toList()
         if (causes.any { it is InvalidStreamSchemeException || it is SSLHandshakeException ||
             it is SSLPeerUnverifiedException || it is CertificateException }) return false
@@ -231,6 +302,25 @@ internal class LivePlaybackRecovery(
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
             PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE,
+        )
+    }
+
+    private fun canTryAlternative(error: PlaybackException): Boolean {
+        val causes = generateSequence(error as Throwable) { it.cause }.toList()
+        if (causes.any { it is InvalidStreamSchemeException || it is javax.net.ssl.SSLException ||
+            it is CertificateException }) return false
+        val http = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+        if (http != null) return http.responseCode in setOf(404, 408, 410) || http.responseCode in 500..599
+        return isRetryable(error) || error.errorCode in setOf(
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE,
         )
     }
 

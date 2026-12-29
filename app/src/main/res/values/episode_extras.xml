@@ -1,0 +1,6 @@
+<resources>
+  <string name="next_episode">Next episode</string>
+  <string name="autoplay_next">Autoplay next episode</string>
+  <string name="autoplay_next_help">The next episode starts after 10 seconds. Press Back to cancel.</string>
+  <string name="autoplay_in">Starting in %1$d s</string>
+</resources>

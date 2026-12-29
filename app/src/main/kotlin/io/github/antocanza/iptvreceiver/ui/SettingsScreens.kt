@@ -37,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -94,6 +95,7 @@ private fun PreferenceChevron() {
 @Composable
 private fun PreferenceLink(@DrawableRes icon: Int, title: String, open: () -> Unit, initial: Boolean) {
     PreferenceRow(icon, title, Modifier.tvFocus().tvInitialFocus(initial).clickable(role = Role.Button, onClick = open),
+        minHeight = if (LocalTv.current) 72.dp else 64.dp,
         tint = MaterialTheme.colorScheme.secondary) { PreferenceChevron() }
 }
 
@@ -113,7 +115,8 @@ private fun PreferenceGroup(title: String, modifier: Modifier, content: @Composa
 
 @Composable
 internal fun SettingsScreen(account: () -> Unit, server: () -> Unit, parental: () -> Unit, viewing: () -> Unit,
-    downloads: () -> Unit, volumeLevelingEnabled: Boolean, onVolumeLevelingChange: (Boolean) -> Unit) {
+    downloads: () -> Unit, volumeLevelingEnabled: Boolean, onVolumeLevelingChange: (Boolean) -> Unit,
+    autoplayNext: Boolean, onAutoplayChange: (Boolean) -> Unit) {
     var last by rememberSaveable { mutableStateOf(R.string.settings_volume_leveling) }
     val start = remember { last }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -126,15 +129,26 @@ internal fun SettingsScreen(account: () -> Unit, server: () -> Unit, parental: (
                 PreferenceRow(R.drawable.ic_audio, stringResource(R.string.settings_volume_leveling),
                     Modifier.tvFocus().tvInitialFocus(start == R.string.settings_volume_leveling)
                         .toggleable(volumeLevelingEnabled, role = Role.Switch, onValueChange = onVolumeLevelingChange),
-                    description = stringResource(R.string.settings_volume_leveling_help), minHeight = 112.dp) {
+                    description = stringResource(R.string.settings_volume_leveling_help), minHeight = 96.dp) {
                     Switch(checked = volumeLevelingEnabled, onCheckedChange = null)
                 }
                 PreferenceDivider()
-                LanguageSelector(asRow = true)
+                // Changing the locale recreates the activity. Restore the language row itself.
+                LanguageSelector(Modifier.tvInitialFocus(start == R.string.language).onFocusChanged {
+                    if (it.isFocused) last = R.string.language
+                }, asRow = true)
                 PreferenceDivider()
                 PreferenceRow(R.drawable.ic_download, stringResource(R.string.downloads),
                     Modifier.tvFocus().tvInitialFocus(start == R.string.downloads)
-                        .clickable(role = Role.Button) { last = R.string.downloads; downloads() }, minHeight = 88.dp) { PreferenceChevron() }
+                        .clickable(role = Role.Button) { last = R.string.downloads; downloads() }, minHeight = 72.dp) { PreferenceChevron() }
+                PreferenceDivider()
+                PreferenceRow(R.drawable.ic_play, stringResource(R.string.autoplay_next),
+                    Modifier.tvFocus().tvInitialFocus(start == R.string.autoplay_next)
+                        .onFocusChanged { if (it.isFocused) last = R.string.autoplay_next }
+                        .toggleable(autoplayNext, role = Role.Switch, onValueChange = onAutoplayChange),
+                    description = stringResource(R.string.autoplay_next_help), minHeight = 96.dp) {
+                    Switch(checked = autoplayNext, onCheckedChange = null)
+                }
             }
             PreferenceGroup(stringResource(R.string.settings_account_privacy), Modifier.weight(1f)) {
                 PreferenceLink(R.drawable.ic_account, stringResource(R.string.settings_account),

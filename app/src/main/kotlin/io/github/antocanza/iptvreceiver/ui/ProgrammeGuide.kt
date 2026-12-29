@@ -37,12 +37,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.antocanza.iptvreceiver.R
+import io.github.antocanza.iptvreceiver.data.ParentalCatalogRepository
 import io.github.antocanza.iptvreceiver.model.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -66,8 +68,9 @@ class GuideViewModel(private val repository: CatalogRepository, private val conn
             mutableState.value = GuideState()
             try {
                 // History intentionally omits provider capabilities; refresh the channel before offering archives.
-                val current = repository.items(connection, ContentType.LIVE, channel.categoryId).firstOrNull { it.id == channel.id }
-                    ?: throw ProviderException(FailureReason.UNAVAILABLE)
+                val current = if (repository is ParentalCatalogRepository) repository.authorize(connection, channel)
+                    else repository.items(connection, ContentType.LIVE, channel.categoryId).firstOrNull { it.id == channel.id }
+                        ?: throw ProviderException(FailureReason.UNAVAILABLE)
                 mutableState.value = GuideState(false, repository.guide(connection, current), channel = current)
             }
             catch (error: CancellationException) { throw error }
@@ -106,8 +109,10 @@ fun ProgrammeGuideScreen(model: GuideViewModel, channel: CatalogItem, watchLive:
     val tv = LocalTv.current
     // Keep the programme alongside the existing saved scroll position. A title can air more than once.
     var lastProgramme by rememberSaveable(query, showPast) { mutableStateOf<String?>(null) }
+    var liveShortcut by rememberSaveable(query, showPast) { mutableStateOf(false) }
     var entering by remember { mutableStateOf(tv) }
-    val initialProgramme = if (entering && schedule.isNotEmpty()) {
+    val initialLive = entering && !state.busy && state.error == null && (liveShortcut || schedule.isEmpty())
+    val initialProgramme = if (entering && !initialLive && schedule.isNotEmpty()) {
         schedule.values.asSequence().flatten().firstOrNull { it.guideKey() == lastProgramme }
             ?: schedule.values.first().first()
     } else null
@@ -123,12 +128,41 @@ fun ProgrammeGuideScreen(model: GuideViewModel, channel: CatalogItem, watchLive:
         val wide = maxWidth >= 780.dp && density.fontScale <= 1.3f
         val expandedRows = maxWidth >= 590.dp && density.fontScale <= 1.3f
         val inset = if (wide) 20.dp else 12.dp
+        // A replay can last long enough for the day headers and rows above it to change.
+        // A focus request inside an off-screen lazy row cannot run until the row is composed.
+        LaunchedEffect(list, initialProgramme, initialLive, inlineTools, wide, conflicting) {
+            val key: String
+            var index = 0
+            if (initialProgramme != null) {
+                key = initialProgramme.guideKey()
+                if (inlineTools) index++
+                if (!wide) index++
+                if (conflicting) index++
+                for (day in schedule.values) {
+                    index++ // Day header
+                    val slot = day.indexOf(initialProgramme)
+                    if (slot >= 0) {
+                        index += slot
+                        break
+                    }
+                    index += day.size
+                }
+            } else if (initialLive && (!wide || inlineTools)) {
+                key = if (wide) "tools" else "navigation"
+                if (!wide && inlineTools) index++
+            } else return@LaunchedEffect
+            val layout = snapshotFlow { list.layoutInfo }.first { it.totalItemsCount > index }
+            if (layout.visibleItemsInfo.none { it.key == key }) list.scrollToItem(index)
+        }
         val tabs: @Composable (Modifier) -> Unit = { modifier ->
             BrowseTabs(stringResource(R.string.guide_upcoming), stringResource(R.string.guide_show_past),
                 showPast, modifier) { finishSearch(); showPast = it }
         }
         val live: @Composable (Modifier) -> Unit = { modifier ->
-            WatchLiveButton(modifier.tvInitialFocus(entering && !state.busy && state.error == null && schedule.isEmpty())) {
+            WatchLiveButton(modifier.tvInitialFocus(initialLive).onFocusChanged {
+                if (it.isFocused) entering = false
+            }) {
+                liveShortcut = true
                 finishSearch()
                 watchLive()
             }
@@ -190,6 +224,7 @@ fun ProgrammeGuideScreen(model: GuideViewModel, channel: CatalogItem, watchLive:
                         val target = if (tv) Modifier.tvInitialFocus(programme == initialProgramme).onFocusChanged {
                             if (it.isFocused) {
                                 entering = false
+                                liveShortcut = false
                                 lastProgramme = programme.guideKey()
                             }
                         }.tvFocus() else Modifier

@@ -18,6 +18,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -48,9 +50,13 @@ internal fun Modifier.tvFocus(): Modifier {
 internal fun Modifier.tvInitialFocus(active: Boolean = true): Modifier {
     if (!LocalTv.current || !active) return this
     val owner = LocalLifecycleOwner.current
+    val inputMode = LocalInputModeManager.current
     val requester = remember { FocusRequester() }
     LaunchedEffect(owner, requester) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // Mouse/phone remotes can leave a TV in touch mode. The very first D-pad
+            // press must act on the nominated control, not jump to the first icon.
+            if (inputMode.inputMode == InputMode.Touch) inputMode.requestInputMode(InputMode.Keyboard)
             withFrameNanos { }
             requester.requestFocus()
         }

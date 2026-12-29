@@ -1,0 +1,26 @@
+<resources>
+  <string name="library_title">Meine Listen</string>
+  <string name="library_favorites">Favoriten</string>
+  <string name="library_watchlist">Merkliste</string>
+  <string name="library_news">Neue Folgen</string>
+  <string name="library_news_count">Neue Folgen · %1$d</string>
+  <string name="library_next">Als Nächstes · S%1$d · F%2$d</string>
+  <string name="library_add_favorite">Zu Favoriten hinzufügen</string>
+  <string name="library_remove_favorite">Aus Favoriten entfernen</string>
+  <string name="library_add_watchlist">Auf die Merkliste setzen</string>
+  <string name="library_remove_watchlist">Von der Merkliste entfernen</string>
+  <string name="library_options">Listen für %1$s verwalten</string>
+  <string name="library_hold">OK für Listen gedrückt halten</string>
+  <string name="library_move_up">Nach oben</string>
+  <string name="library_move_down">Nach unten</string>
+  <string name="library_clear_news">Als gelesen markieren</string>
+  <string name="library_empty">Füge Titel mit dem Stern im Katalog oder in der Detailansicht hinzu.</string>
+  <string name="library_empty_news">Neue Folgen angesehener oder gespeicherter Serien erscheinen hier.</string>
+  <string name="library_check">Nach neuen Folgen suchen</string>
+  <string name="library_hide">Aus Weiterschauen ausblenden</string>
+  <string name="library_hide_help">Dein Fortschritt bleibt gespeichert. Bei erneuter Wiedergabe erscheint der Titel wieder.</string>
+  <string name="library_hold_hide">Zum Ausblenden OK gedrückt halten</string>
+  <string name="library_restore">Ausgeblendete Titel wieder anzeigen</string>
+  <string name="library_failed">Einige Listen konnten nicht aktualisiert werden. Versuche es erneut.</string>
+  <string name="library_save_failed">Speichern fehlgeschlagen. Versuche es erneut.</string>
+</resources>

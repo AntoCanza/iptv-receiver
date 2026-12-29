@@ -55,6 +55,8 @@ data class CatalogItem(
     val categoryId: String? = null,
     val isAdult: Boolean = false,
     val catchupDays: Int = 0,
+    /** A provider's guide or movie identifier distinguishes different works with the same name. */
+    val programmeIdentity: String? = null,
 )
 
 val CatalogItem.artworkUrls: List<String> get() = (listOfNotNull(imageUrl) + imageFallbackUrls).distinct()

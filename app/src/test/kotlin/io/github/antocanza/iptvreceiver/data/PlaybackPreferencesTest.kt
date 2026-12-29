@@ -13,6 +13,15 @@ class PlaybackPreferencesTest {
         writeBoolean = { key, value -> saved[key] = value }
     )
 
+    @Test fun `autoplay can be disabled persistently without changing audio leveling`() {
+        val initial = load()
+        assertTrue(initial.autoplayNext.value)
+        initial.setAutoplayNext(false)
+        assertFalse(initial.autoplayNext.value)
+        assertFalse(load().autoplayNext.value)
+        assertTrue(load().volumeLevelingEnabled.value)
+    }
+
     @Test fun `volume leveling defaults to on for new installs and upgrades without writing defaults`() {
         assertTrue(load().volumeLevelingEnabled.value)
         assertTrue(saved.isEmpty())

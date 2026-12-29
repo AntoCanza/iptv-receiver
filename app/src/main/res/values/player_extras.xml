@@ -1,0 +1,14 @@
+<resources>
+  <string name="player_live_list">Channels</string>
+  <string name="player_live_previous">Last channel</string>
+  <string name="player_live_channel_up">Channel up</string>
+  <string name="player_live_channel_down">Channel down</string>
+  <string name="player_live_next">Up next</string>
+  <string name="player_live_no_schedule">No programme information</string>
+  <string name="player_live_loading">Loading channels…</string>
+  <string name="player_live_no_channels">No other channels in this list</string>
+  <string name="player_live_channel_error">Unable to load channels</string>
+  <string name="player_live_remote_hint">↓ Channels · ← CH− · CH+ →</string>
+  <string name="player_track_scope_series">Remembered for this series</string>
+  <string name="player_track_scope_account">Default for this account</string>
+</resources>

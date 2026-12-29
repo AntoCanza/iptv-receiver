@@ -2,6 +2,7 @@ package io.github.antocanza.iptvreceiver.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.antocanza.iptvreceiver.data.ParentalCatalogRepository
 import io.github.antocanza.iptvreceiver.model.CatalogItem
 import io.github.antocanza.iptvreceiver.model.CatalogRepository
 import io.github.antocanza.iptvreceiver.model.ContentType
@@ -40,6 +41,26 @@ internal class LibrarySearchViewModel(
     private var loading: Job? = null
     private var ranking: Job? = null
     private var debounce: Job? = null
+
+    init {
+        if (repository is ParentalCatalogRepository) viewModelScope.launch {
+            repository.catalogChanges(connection).collect { change ->
+                if (change.categoryId != null) return@collect
+                loading?.join()
+                if (change.type !in catalogs) return@collect
+                try {
+                    catalogs[change.type] = withContext(worker) { repository.items(connection, change.type, null) }
+                    failures.remove(change.type)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    catalogs.remove(change.type)
+                    failures[change.type] = safeMessage(error)
+                }
+                rank()
+            }
+        }
+    }
 
     fun search(query: String) = update(query, results.value.filter, typing = true)
     fun select(type: ContentType?) = update(results.value.query, type)

@@ -9,6 +9,7 @@ import io.github.antocanza.iptvreceiver.data.SubscriptionReminders
 import io.github.antocanza.iptvreceiver.model.PlaybackSource
 import io.github.antocanza.iptvreceiver.model.CatalogItem
 import io.github.antocanza.iptvreceiver.model.ContentType
+import io.github.antocanza.iptvreceiver.model.Episode
 import io.github.antocanza.iptvreceiver.model.FailureReason
 import io.github.antocanza.iptvreceiver.model.Account
 import io.github.antocanza.iptvreceiver.model.CatalogRepository
@@ -40,6 +41,36 @@ class ReceiverViewModelTest {
     private val connection = ProviderConnection("Test", "https://provider.example.test", "demo", "synthetic-secret")
     @Before fun setUp() { Dispatchers.setMain(dispatcher) }
     @After fun tearDown() { Dispatchers.resetMain() }
+
+    @Test fun `only direct episode shortcuts need a season destination`() {
+        val show = CatalogItem("s", "Series", ContentType.SERIES)
+        val target = WatchTarget(show, Episode("e", "Chapter", 2, 4, "mp4"))
+        for (origin in listOf("home", "history")) {
+            assertTrue(needsEpisodeList(origin, target))
+            assertFalse(needsEpisodeList(origin, WatchTarget(show)))
+            assertFalse(needsEpisodeList(origin, WatchTarget(show.copy(type = ContentType.MOVIE))))
+            assertFalse(needsEpisodeList(origin, WatchTarget(show.copy(type = ContentType.LIVE))))
+        }
+        assertFalse(needsEpisodeList("details/{type}/{id}", target))
+        assertFalse(needsEpisodeList("guide/{id}", target))
+    }
+
+    @Test fun `episode selection is scoped to the current detail and session`() = runTest(dispatcher) {
+        val model = ReceiverViewModel(FakeRepository(), FakeStore(), historyStore, dispatcher)
+        advanceUntilIdle()
+        model.connect(connection, remember = false)
+        advanceUntilIdle()
+        val show = CatalogItem("s", "Series", ContentType.SERIES)
+        val target = WatchTarget(show, Episode("e", "Chapter", 2, 4, "mp4"))
+        model.select(target)
+        assertEquals(target, model.selection)
+        model.select(WatchTarget(show))
+        assertNull(model.selection?.episode)
+        model.select(target)
+        model.signOut()
+        advanceUntilIdle()
+        assertNull(model.selection)
+    }
 
     @Test fun `remembered login stores connection and sign out removes it`() = runTest(dispatcher) {
         val store = FakeStore()

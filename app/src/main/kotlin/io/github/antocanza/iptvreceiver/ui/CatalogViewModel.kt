@@ -13,6 +13,7 @@ import io.github.antocanza.iptvreceiver.model.SeriesDetails
 import io.github.antocanza.iptvreceiver.model.Episode
 import io.github.antocanza.iptvreceiver.data.PlaybackProgress
 import io.github.antocanza.iptvreceiver.data.PlaybackProgressStore
+import io.github.antocanza.iptvreceiver.data.ParentalCatalogRepository
 import io.github.antocanza.iptvreceiver.data.WatchTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -49,7 +50,39 @@ class CatalogViewModel(
     private var job: Job? = null
     private var itemsJob: Job? = null
     private var allItems: List<CatalogItem>? = null
-    init { load() }
+    init {
+        if (repository is ParentalCatalogRepository) viewModelScope.launch {
+            repository.catalogChanges(connection).collect { change ->
+                if (change.type != type || (!change.categories && change.categoryId != categoryId)) return@collect
+                job?.join()
+                itemsJob?.join()
+                // Retain the query, scroll state and focus while the cache replaces its initial snapshot.
+                try {
+                    val categories = repository.categories(connection, type)
+                    val reloadItems = categoryId != null || allItems != null || mutableState.value.showAll ||
+                        mutableState.value.query.isNotBlank()
+                    val items = if (reloadItems) repository.items(connection, type, categoryId) else emptyList()
+                    if (categoryId == null && reloadItems) allItems = items
+                    mutableState.value = mutableState.value.copy(categories = children(categories), items = items,
+                        title = categories.firstOrNull { it.id == categoryId }?.name.orEmpty(), error = null, itemsError = null)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    allItems = null
+                    mutableState.value = mutableState.value.copy(categories = emptyList(), items = emptyList(),
+                        title = "", error = safeMessage(error))
+                }
+            }
+        }
+        load()
+    }
+
+    private fun children(categories: List<Category>): List<Category> {
+        val ids = categories.mapTo(mutableSetOf(), Category::id)
+        return categories.filter {
+            if (categoryId == null) it.parentId == null || it.parentId !in ids else it.parentId == categoryId
+        }
+    }
 
     fun load() {
         job?.cancel()
@@ -60,11 +93,7 @@ class CatalogViewModel(
                 itemsBusy = false, itemsError = null)
             try {
                 val categories = repository.categories(connection, type)
-                val categoryIds = categories.mapTo(mutableSetOf(), Category::id)
-                val children = categories.filter {
-                    if (categoryId == null) it.parentId == null || it.parentId !in categoryIds
-                    else it.parentId == categoryId
-                }
+                val children = children(categories)
                 val items = if (categoryId == null) emptyList() else repository.items(connection, type, categoryId)
                 mutableState.value = mutableState.value.copy(busy = false, categories = children, items = items,
                     title = categories.firstOrNull { it.id == categoryId }?.name.orEmpty())

@@ -1,0 +1,26 @@
+<resources>
+  <string name="library_title">マイリスト</string>
+  <string name="library_favorites">お気に入り</string>
+  <string name="library_watchlist">あとで見る</string>
+  <string name="library_news">新着エピソード</string>
+  <string name="library_news_count">新着エピソード · %1$d</string>
+  <string name="library_next">次回 · シーズン%1$d · 第%2$d話</string>
+  <string name="library_add_favorite">お気に入りに追加</string>
+  <string name="library_remove_favorite">お気に入りから削除</string>
+  <string name="library_add_watchlist">あとで見るに追加</string>
+  <string name="library_remove_watchlist">あとで見るから削除</string>
+  <string name="library_options">%1$s のリストを管理</string>
+  <string name="library_hold">決定を長押ししてリストを開く</string>
+  <string name="library_move_up">上に移動</string>
+  <string name="library_move_down">下に移動</string>
+  <string name="library_clear_news">既読にする</string>
+  <string name="library_empty">カタログまたは詳細画面の星マークから追加できます。</string>
+  <string name="library_empty_news">視聴中または保存したシリーズの新着エピソードがここに表示されます。</string>
+  <string name="library_check">新着エピソードを確認</string>
+  <string name="library_hide">視聴を続けるから非表示にする</string>
+  <string name="library_hide_help">再生位置は保存されます。もう一度再生すると再表示されます。</string>
+  <string name="library_hold_hide">決定を長押しで非表示</string>
+  <string name="library_restore">非表示の作品を再表示</string>
+  <string name="library_failed">一部のリストを更新できませんでした。もう一度お試しください。</string>
+  <string name="library_save_failed">変更を保存できませんでした。もう一度お試しください。</string>
+</resources>

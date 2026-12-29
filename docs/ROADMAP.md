@@ -1,6 +1,6 @@
 # Implementation and validation roadmap
 
-Android 0.2.1 (versionCode 22), December 29, 2026. Checked items describe implemented behavior or the specific recorded verification, not compatibility with every device/provider. See the [user guide](USER_GUIDE.md) for current features and [verification](VERIFICATION.md) for evidence by version.
+Android 0.4.0 (versionCode 24), December 29, 2026. Checked items describe implemented behavior or the specific recorded verification, not compatibility with every device/provider. See the [user guide](USER_GUIDE.md) for current features and [verification](VERIFICATION.md) for evidence by version.
 
 ## Milestone 0 — Public foundation
 
@@ -33,8 +33,8 @@ A successful login/catalog request alone does not complete playback validation. 
 
 ## Milestone 2 — Reliable mobile browsing
 
-- [ ] Durable metadata cache scoped to provider, account and content type, preferring native SQLite.
-- [ ] Fast cached opening, explicit refresh and visible stale-data state.
+- [x] Bounded, account-scoped category and listing cache with background refresh.
+- [ ] Explicit full-catalog refresh control and visible stale-data state.
 - [ ] Measure catalog size; incremental ingestion/paging strategy where required.
 - [ ] Restore categories and scroll positions after playback and process recreation.
 - [x] Keep the current search and scroll position when returning from descriptions or playback within a session.
@@ -50,7 +50,8 @@ Live TV, Movies and Series roots support full-catalog search and all-content bro
 
 ## Milestone 3 — Playback continuity
 
-- [x] Account-scoped favourites for all three content types, a channel-only list, live preview and programme highlights.
+- [x] Import existing favourites into the ordered personal library per account. Show saved channels in Live TV.
+- [x] Retain the live preview across category changes and fullscreen, with programme highlights and in-player channel switching.
 - [x] Live diagnostics, progress-aware recovery, conditional TS fallback and grouped ten-second seeks.
 - [ ] Verify these changes on Android hardware with touch, remote, live channels, movies and series across supported formats.
 
@@ -60,10 +61,13 @@ Live TV, Movies and Series roots support full-catalog search and all-content bro
 - [x] Detail-page progress and watched markers, per-season counts, Continue episode/season selection, manual correction and rewatch-safe watched state.
 - [x] Indexed checkpoint updates, transactional legacy migration and confirmed account-specific clearing; durable progress kept until cleared.
 - [x] In-app subscription reminders from two calendar months before expiry, increasingly frequent and dismissible with OK.
-- [ ] Remember audio and subtitle preferences when available.
+- [x] Remember audio and subtitle preferences when available.
 - [x] In-session aspect/scale selection, visible subtitle Off/language selection and current stream information.
 - [x] Channel programme guide with search, current/upcoming/past programmes and advertised catch-up playback.
-- [ ] Next-episode playback with correct numeric season/episode ordering.
+- [x] Next-episode playback with correct numeric season/episode ordering.
+- [x] Personal lists, hidden resume cards and in-app notices for new episodes.
+- [x] Group quality variants of channels, movies, series and episodes and prefer compatible streams.
+- [x] Live channel surfing, previous channel and an in-player now/next list.
 - [x] Retained player, immersive fullscreen and rotation continuity, with selected Pixel checks.
 - [x] Native picture-in-picture for streaming and offline playback, with system moving/resizing, play/pause, supported ten-second seeking and pause on close or screen lock.
 - [x] Selected Pixel 9 Pro XL/Android 17 checks for real live TV, movies and episodes, plus local Downloads: move, measured double-tap/pinch resize while playing, controls, expand, close/reopen and human-assisted lock/unlock. See [observed results](VERIFICATION.md#native-picture-in-picture--version-0116).

@@ -1,0 +1,14 @@
+<resources>
+  <string name="player_live_list">القنوات</string>
+  <string name="player_live_previous">آخر قناة</string>
+  <string name="player_live_channel_up">القناة التالية</string>
+  <string name="player_live_channel_down">القناة السابقة</string>
+  <string name="player_live_next">بعد ذلك</string>
+  <string name="player_live_no_schedule">لا تتوفر معلومات البرنامج</string>
+  <string name="player_live_loading">جارٍ تحميل القنوات…</string>
+  <string name="player_live_no_channels">لا توجد قنوات أخرى في هذه القائمة</string>
+  <string name="player_live_channel_error">تعذر تحميل القنوات</string>
+  <string name="player_live_remote_hint">↓ القنوات · ← CH− · CH+ →</string>
+  <string name="player_track_scope_series">محفوظ لهذا المسلسل</string>
+  <string name="player_track_scope_account">الإعداد الافتراضي لهذا الحساب</string>
+</resources>

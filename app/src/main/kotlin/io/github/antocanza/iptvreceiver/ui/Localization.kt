@@ -40,17 +40,17 @@ internal val supportedLanguages = linkedMapOf(
 )
 
 @Composable
-internal fun LanguageSelector(asRow: Boolean = false) {
+internal fun LanguageSelector(modifier: Modifier = Modifier, asRow: Boolean = false) {
     var expanded by remember { mutableStateOf(false) }
     val title = stringResource(R.string.language)
     val device = stringResource(R.string.language_system)
     val selected = AppCompatDelegate.getApplicationLocales().toLanguageTags().substringBefore(',')
     if (asRow) {
-        PreferenceRow(R.drawable.ic_language, title, Modifier.tvFocus().clickable(role = Role.Button) { expanded = true },
-            description = supportedLanguages[selected] ?: device, minHeight = 88.dp) {
+        PreferenceRow(R.drawable.ic_language, title, modifier.tvFocus().clickable(role = Role.Button) { expanded = true },
+            description = supportedLanguages[selected] ?: device, minHeight = 76.dp) {
             Icon(painterResource(R.drawable.ic_expand_more), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-    } else ActionIcon(R.drawable.ic_language, title) { expanded = true }
+    } else ActionIcon(R.drawable.ic_language, title, modifier) { expanded = true }
     if (expanded) AlertDialog(onDismissRequest = { expanded = false }, title = { Text(title) },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).selectableGroup()) {

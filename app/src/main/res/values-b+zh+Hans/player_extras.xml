@@ -1,0 +1,14 @@
+<resources>
+  <string name="player_live_list">频道</string>
+  <string name="player_live_previous">上次观看的频道</string>
+  <string name="player_live_channel_up">下一个频道</string>
+  <string name="player_live_channel_down">上一个频道</string>
+  <string name="player_live_next">接下来</string>
+  <string name="player_live_no_schedule">暂无节目信息</string>
+  <string name="player_live_loading">正在加载频道…</string>
+  <string name="player_live_no_channels">此列表没有其他频道</string>
+  <string name="player_live_channel_error">无法加载频道</string>
+  <string name="player_live_remote_hint">↓ 频道 · ← CH− · CH+ →</string>
+  <string name="player_track_scope_series">已为此剧集保存</string>
+  <string name="player_track_scope_account">此帐号的默认设置</string>
+</resources>

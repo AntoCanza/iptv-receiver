@@ -1,0 +1,26 @@
+<resources>
+  <string name="library_title">My lists</string>
+  <string name="library_favorites">Favorites</string>
+  <string name="library_watchlist">Watch later</string>
+  <string name="library_news">New episodes</string>
+  <string name="library_news_count">New episodes · %1$d</string>
+  <string name="library_next">Next · S%1$d · E%2$d</string>
+  <string name="library_add_favorite">Add to Favorites</string>
+  <string name="library_remove_favorite">Remove from Favorites</string>
+  <string name="library_add_watchlist">Add to Watch later</string>
+  <string name="library_remove_watchlist">Remove from Watch later</string>
+  <string name="library_options">Manage lists for %1$s</string>
+  <string name="library_hold">Hold OK for My lists</string>
+  <string name="library_move_up">Move up</string>
+  <string name="library_move_down">Move down</string>
+  <string name="library_clear_news">Mark as seen</string>
+  <string name="library_empty">Add titles using the star in the catalog or in title details.</string>
+  <string name="library_empty_news">New episodes of series you watch or save will appear here.</string>
+  <string name="library_check">Check for new episodes</string>
+  <string name="library_hide">Hide from Continue watching</string>
+  <string name="library_hide_help">Your progress is safe. Playing this title again will bring it back.</string>
+  <string name="library_hold_hide">Hold OK to hide</string>
+  <string name="library_restore">Show hidden titles again</string>
+  <string name="library_failed">Could not update all lists. Try again.</string>
+  <string name="library_save_failed">Could not save your changes. Try again.</string>
+</resources>

@@ -1,0 +1,6 @@
+<resources>
+  <string name="next_episode">下一集</string>
+  <string name="autoplay_next">自动播放下一集</string>
+  <string name="autoplay_next_help">本集结束 10 秒后会自动播放下一集。按返回键可查看剧集列表。</string>
+  <string name="autoplay_in">%1$d 秒后播放</string>
+</resources>

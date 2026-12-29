@@ -1,12 +1,88 @@
 # Verification record
 
-Android development version 0.2.1 (versionCode 22), December 29, 2026. Package `io.github.antocanza.iptvreceiver`.
+Android development version 0.4.0 (versionCode 24), December 29, 2026. Package `io.github.antocanza.iptvreceiver`.
 
-## Live preview, favourites and recovery — version 0.2.1
+## Android 0.4.0 integration
+
+The Android release combines the live preview, schedule, diagnostics and recovery changes from [0.2.1](https://github.com/AntoCanza/iptv-receiver/commit/551a9641ad0ad5758bcbdd8187af6a48160fd118) with the personal library, quality selection, episode navigation and channel controls from the local 0.3.0 builds. Both previous APKs used the same application ID and signing certificate. Their version codes were 22 and 23.
+
+The JDK 21 verification run produced both APK variants, the release bundle and the test APK. Android Lint reported zero errors and zero warnings for both variants. The JVM suite passed 290 tests (240 app, 10 model, 40 provider). The library tests cover separate accounts, merging ordered IDs with an existing version-one library, keeping hidden cards and episode state, and rejecting unreadable or unsupported data without overwriting it. Player tests cover alternate qualities, HLS to TS recovery, authorization changes and cancellation when buffering resumes.
+
+The debug app ran on disposable emulators using the demo catalog and local media. The TV remote navigation section below gives the instrumentation command. Pass each listed option in a separate run.
+
+| Emulator | Checks | Scenarios |
+| --- | ---: | --- |
+| Google TV API 34, 1920 × 1080 | 25 | `tvNavigation true` and `viewingPhase` values `buffer`, `lists`, `livingRoom` |
+| Phone API 36, 1080 × 2400 | 32 | `viewingPhase` values `portrait`, `ui`, `lists`, `livingRoom`, plus the default subtitle run and `pipPhase fixture` |
+| Tablet API 36, 2560 × 1600 | 17 | `viewingPhase` values `dashboard`, `livingRoom` |
+
+Expanding a preview retained the same player. Back closed the mini guide first and then returned to the preview. Stop released the player. The tablet also checked that opening the full guide from a preview releases the stream, while a standalone player preserves its playing or paused state across a guide visit. The list checks verified that the preview star updates the same ordered library as Home, that the live filter omits movies and that imported favorites stay removed after reopening the store. The buffer checks exercised the 60–120 second live and 60–90 second on-demand and local windows.
+
+Across the 12 runs, 74 checks passed, counting scenarios repeated on different devices. Phone tests included restoring a subtitle language after track order changed and playing a small local H.264 file in picture-in-picture. These checks used synthetic data. An in-place upgrade on physical hardware, provider-specific formats, sustained live playback, 4K decoding and multichannel audio remain unverified for 0.4.0.
+
+## Live preview, favourites and recovery — December 29, 2026 (0.2.1, versionCode 22)
 
 Verification for this update uses [Android CI](https://github.com/AntoCanza/iptv-receiver/actions/workflows/android.yml). The JVM fixtures cover retained preview sessions, blocked selections, guide timing, favourites filtering, remote paging, grouped seeks, manifest renewal and recovery while buffering or stalled. The workflow also runs lint, builds and release policy checks.
 
 The workflow does not launch a device or emulator. On phones, tablets and Google TV, real video, audio, 4K performance, navigation, rotation and picture-in-picture still need device checks on this version. Results for earlier Android versions and the separate webOS player do not establish these outcomes.
+
+## Shared playback buffer — December 24, 2026
+
+The local 0.3.0 build passed dependency checks, all 269 JVM tests, debug and release lint (zero errors or warnings), both APK builds, the release bundle and the Android test APK build.
+
+On a Google TV API 36 emulator, all four `viewingPhase buffer` checks passed. They exercise the production Media3 load control with live and on-demand HTTP sources and local `file` and `content` URIs. At normal speed, loading continues up to 90 seconds, stops there and resumes below 60 seconds. Each check also covers the source's configured startup and restart thresholds. The synthetic timelines use no network connection or provider account.
+
+```sh
+adb -s emulator-5554 shell am instrument -w -e viewingPhase buffer io.github.antocanza.iptvreceiver.test/io.github.antocanza.iptvreceiver.PlaybackDeviceChecks
+```
+
+In a separate one-off test on that emulator, the debug engine streamed a synthetic 155-second H.264 MP4 (640 × 360, 24 fps, 2.8 Mbit/s) over loopback HTTP. With playback paused, the player loaded 90.17 seconds. The server acknowledged that it had stopped writing before playback began. Playback advanced 60 seconds with no rebuffering and 35.54 seconds remaining, including data already queued by the transport. After the server resumed, the reserve returned to 90.19 seconds. This test started with a full buffer. An interruption soon after startup or at a higher bitrate may exhaust a smaller reserve.
+
+The optimized APK matched the project signing certificate and updated the emulated installation in place. The installed file matched the signed APK by SHA-256 and the main activity opened. This build was not tested on a physical device or against a provider.
+
+## Galaxy tablet checks — December 23, 2026
+
+The Galaxy Tab A11 (SM-X130, Android 17) and Galaxy Tab A7 Lite (SM-T220, Android 14) both ran the Italian interface at 1340 × 800 in landscape. A separate application ID kept the synthetic catalog, watch history and downloads apart from the installed accounts.
+
+On both tablets, leaving episode 3 from Home initially restored the correct position but showed only episodes 1 and 2 in the list. After the touch scroll fix, `viewingPhase dashboard` passed all eight checks on each device. The selected episode was fully visible at 0:50. The same run covered search filters, settings, the programme guide, movie resume at 75 seconds, 1.25× playback and returning from the guide while playing or paused.
+
+The two `viewingPhase portrait` checks passed at 800 × 1340 on both tablets. The seven `viewingPhase livingRoom` checks included episode advancement, cancelling autoplay, channel switching and recovery from an unavailable stream. The five subtitle checks verified Italian and English cues, track selection across episodes and turning subtitles off.
+
+Both tablets passed `downloadPhase data`, `downloadPhase ui` and `levelingPhase pcm`. The offline test decoded local H.264 frames after stopping the fixture server, resumed, sought to 30 seconds and returned to Downloads with the player arrow. Android Back exits fullscreen first in landscape. The stereo test processed 288,000 frames per device and completed playback with leveling both on and off.
+
+The local release build passed 269 JVM tests and both lint variants with no errors or warnings. The signed, optimized APK updated both original 0.1.19 installations in place. Each tablet retained its app UID, first installation time and saved connection. Both installed APKs matched the signed file by SHA-256.
+
+On the signed build, each tablet opened the live catalog and played the same channel from the saved provider, one device at a time. Android reported an active audio track and advancing video presentation timestamps on both. Returning to the catalog stopped audio and removed the video surface. These short checks cover one live channel. They do not measure speaker quality, long-running stability or playback of every provider format.
+
+## Playback, personal lists and channel surfing — December 22, 2026 (local 0.3.0, versionCode 23)
+
+The README verification command plus `:app:assembleDebugAndroidTest` passed using JDK 21. All 268 JVM tests passed (218 app, 10 model, 40 provider). Debug and release lint each reported zero errors, zero warnings and 21 informational hints. The unit tests cover account-scoped catalog snapshots and refresh, parental filtering of alternative streams, resolution and decoder preference, merged episode lists, offline adjacency, language preferences and player recovery.
+
+The following checks use isolated emulators, the debug preview, synthetic watch history and a local media fixture. Run with the instrumentation command in the TV section below, replacing `-e tvNavigation true` with the indicated option. Use disposable emulators for these checks.
+
+- `-e viewingPhase lists` exercises the star or held OK, saving titles without starting playback, independent list order, removal and hiding and restoring a resume card.
+- `-e viewingPhase livingRoom` seeds a saved series with one extra episode. It checks the notice, the first episode of the next season, the ten-second countdown, cancellation, episode selection on return, the live overlay and the return to the catalog. A failed loopback URL falls back to another source at the saved position. TV checks include CH+, CH− and the previous channel.
+- The default synthetic subtitle run switches between Italian and English cues, changes the track order on a new media item, verifies restored subtitle preferences and checks Off.
+
+The synthetic player fixture uses audio and text tracks. These results do not establish reliable 4K decoding, actual multichannel audio, EPG coverage or available quality variants for any specific provider.
+
+In the final emulator pass, 18 checks passed on Google TV API 34, 21 on phone API 36 and 15 on tablet API 36 (54 checks in 10 runs). These counts include the same scenarios tested on different devices. The site checker and nine Python tests also passed.
+
+On the physical TCL C8L, the in-place update from 0.2.1 to 0.3.0 retained the saved connection and the installed APK matched the signed local APK by SHA-256. The app opened in Italian without a password prompt. The remote reached New episodes through My lists and Back restored focus to My lists. Opening Movies, Series and Live TV in turn and pressing Back restored the corresponding Home control each time. The TV was returned to its original launcher without starting playback on the subscriber account.
+
+## Episode navigation — earlier local 0.2.1
+
+The local release build passed dependency verification, 238 JVM tests (192 app, 40 provider and six model), debug and release lint, APK assembly and release bundle assembly. Lint reported four informational hints for each build and no warnings or errors.
+
+The debug checks below use the synthetic provider and a local seekable audio stream. Run each phase on a disposable emulator with the debug app and test APK installed. Clear the first-use Android fullscreen tutorial before running the landscape checks. The demo phases reset only the fixture account's viewing history and progress.
+
+- Google TV, API 34, 1920 × 1080. The `tvNavigation true` run includes category navigation with a remote, a Home shortcut to season 2 episode 2, another play from the restored row, and completion from Watch history. Episodes have identical names in both seasons. The checks require the correct season, the actual focused episode control, and one Back action from the episode list to the original screen.
+- Phone, API 36, 1080 × 2400. Use `viewingPhase portrait` for direct episode return and `viewingPhase ui` for viewing progress, rotation, per-episode actions and settings.
+- Tablet, API 36, 2560 × 1600. Use `viewingPhase dashboard` for search, filters, guide, player controls, downloads settings, history and the episode return path.
+
+Replace `-e tvNavigation true` in the command below with `-e viewingPhase portrait`, `-e viewingPhase ui` or `-e viewingPhase dashboard` for the touch checks. The final passes covered seven TV checks, two portrait checks, four phone viewing checks and eight tablet checks. The tablet also confirmed that the in-player guide restores the same live player and preserves the playing or paused state.
+
+On a physical TCL C8L with Android TV 14, an in-place update from 0.2.0 retained the saved connection. The installed APK matched the signed release by SHA-256. Opening Series with the remote and pressing Back restored the Series button on the app's Home. The episode playback checks used the synthetic catalog and local media on emulators so the TV subscription's viewing history remained untouched. Real subscription video decoding was outside this navigation check.
 
 ## TV remote navigation and mobile compatibility — version 0.2.0
 

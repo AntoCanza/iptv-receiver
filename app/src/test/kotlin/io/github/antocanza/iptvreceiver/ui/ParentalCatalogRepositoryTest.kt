@@ -76,13 +76,32 @@ class ParentalCatalogRepositoryTest {
             }
         }
         val repository = ParentalCatalogRepository(provider, controls)
-        val ids = linkedSetOf("SERIES:1", "LIVE:missing", "LIVE:2", "MOVIE:1", "LIVE:1", "LIVE:3")
-        val expected = listOf("SERIES:1", "MOVIE:1", "LIVE:1")
-        repeat(2) { assertEquals(expected, repository.favourites(connection, ids).map { it.favouriteKey }) }
+        val expected = listOf(LibraryRef(ContentType.SERIES, "1"), LibraryRef(ContentType.MOVIE, "1"), normal.libraryRef)
+        val ids = listOf(expected[0], LibraryRef(ContentType.LIVE, "missing"), adult.libraryRef,
+            expected[1], normal.libraryRef, flagged.libraryRef)
+        repeat(2) { assertEquals(expected, repository.resolveLibraryItems(connection, ids).map { it.libraryRef }) }
         assertEquals(3, requests)
         controls.update(controls.create("parent-password"), category = categoryKey(connection, ContentType.LIVE, "safe"), blocked = true)
-        assertEquals(expected.take(2), repository.favourites(connection, ids).map { it.favouriteKey })
+        assertEquals(expected.take(2), repository.resolveLibraryItems(connection, ids).map { it.libraryRef })
         assertEquals(3, requests)
+    }
+
+    @Test fun `opening legacy favourites first keeps permitted quality choices and rejects adult editions`() = runTest {
+        val low = normal.copy(title = "News SD")
+        val high = normal.copy(id = "4", title = "News HD")
+        val restricted = flagged.copy(title = "News UHD")
+        val provider = object : CatalogRepository by source() {
+            override suspend fun items(connection: ProviderConnection, type: ContentType, categoryId: String?) =
+                listOf(low, restricted, high)
+            override fun stream(connection: ProviderConnection, item: CatalogItem, liveFormat: String) =
+                PlaybackSource("https://media.example.test/${item.id}", item.title, true)
+        }
+        val repository = ParentalCatalogRepository(provider, ParentalControls(folder.root.resolve("quality.bin")))
+        val saved = repository.resolveLibraryItems(connection, listOf(low.libraryRef, restricted.libraryRef))
+        assertEquals(listOf(low), saved)
+        val sources = repository.playbackSources(connection, WatchTarget(saved.single()))
+        assertEquals(listOf(high.title, low.title), sources.map { it.title })
+        assertTrue(runCatching { repository.stream(connection, restricted) }.isFailure)
     }
 
     @Test fun `new policy immediately applies to cached items and reset reinstates adult blocking`() = runTest {

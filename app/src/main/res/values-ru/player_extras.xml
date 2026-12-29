@@ -1,0 +1,14 @@
+<resources>
+  <string name="player_live_list">Каналы</string>
+  <string name="player_live_previous">Последний канал</string>
+  <string name="player_live_channel_up">Следующий канал</string>
+  <string name="player_live_channel_down">Предыдущий канал</string>
+  <string name="player_live_next">Далее</string>
+  <string name="player_live_no_schedule">Программа недоступна</string>
+  <string name="player_live_loading">Загрузка каналов…</string>
+  <string name="player_live_no_channels">Других каналов в списке нет</string>
+  <string name="player_live_channel_error">Не удалось загрузить каналы</string>
+  <string name="player_live_remote_hint">↓ Каналы · ← CH− · CH+ →</string>
+  <string name="player_track_scope_series">Сохранено для этого сериала</string>
+  <string name="player_track_scope_account">По умолчанию для этой учётной записи</string>
+</resources>

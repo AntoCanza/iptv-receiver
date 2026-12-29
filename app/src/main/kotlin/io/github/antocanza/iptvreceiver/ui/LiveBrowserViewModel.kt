@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.antocanza.iptvreceiver.data.ParentalCatalogRepository
+import io.github.antocanza.iptvreceiver.data.WatchTarget
 import io.github.antocanza.iptvreceiver.model.*
 import io.github.antocanza.iptvreceiver.playback.PlaybackRecoveryState
 import kotlinx.coroutines.CancellationException
@@ -17,9 +18,14 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 
-internal data class LiveSelection(val channel: CatalogItem, val playback: PlaybackViewModel)
+internal data class LiveSelection(val channel: CatalogItem, val playback: PlaybackViewModel,
+    val channels: List<CatalogItem>, val previous: CatalogItem?)
 internal data class LiveBrowserState(val selection: LiveSelection? = null, val expanded: Boolean = false,
     val error: FailureReason? = null)
+
+internal fun CatalogRepository.liveSources(session: Session, channel: CatalogItem, format: String): List<PlaybackSource> =
+    if (this is ParentalCatalogRepository) playbackSources(session.connection, WatchTarget(channel), format)
+    else listOf(stream(session.connection, channel, format))
 
 /** The browser owns one retained player across category changes, expansion and rotation. */
 internal class LiveBrowserViewModel(
@@ -37,13 +43,20 @@ internal class LiveBrowserViewModel(
         }
     }
 
-    fun tune(channel: CatalogItem) {
+    fun tune(channel: CatalogItem, channels: List<CatalogItem> = emptyList()) {
         if (channel.type != ContentType.LIVE) return
         val current = mutable.value.selection
         try {
             // Validate even a second press before expanding. A rejected selection leaves the old preview intact.
-            val source = repository.stream(session.connection, channel, session.account.preferredLiveFormat)
+            val source = repository.liveSources(session, channel, session.account.preferredLiveFormat).first()
             if (current?.channel?.id == channel.id) {
+                // Expanding the current preview from a different filter must not reopen the stream
+                // or let the remote switch to a channel outside the new result.
+                if (channels.isNotEmpty() && channels != current.channels) {
+                    current.playback.channels(repository, session.connection, channel, channels, current.previous)
+                        .replaceRows(channels)
+                    mutable.value = mutable.value.copy(selection = current.copy(channels = channels))
+                }
                 if (current.playback.player.playerError != null ||
                     current.playback.recoveryState.value == PlaybackRecoveryState.FAILED) {
                     current.playback.retry()
@@ -57,10 +70,23 @@ internal class LiveBrowserViewModel(
             val player = ViewModelProvider.create(players, viewModelFactory {
                 initializer { createPlayer(channel, source) }
             })[PlaybackViewModel::class]
-            mutable.value = LiveBrowserState(LiveSelection(channel, player))
+            mutable.value = LiveBrowserState(LiveSelection(channel, player, channels, current?.channel),
+                expanded = mutable.value.expanded)
         } catch (error: ProviderException) {
             mutable.value = mutable.value.copy(error = error.reason)
         }
+    }
+
+    fun channelsLoaded(playback: PlaybackViewModel, channels: List<CatalogItem>) {
+        val current = mutable.value.selection ?: return
+        if (playback === current.playback) mutable.value = mutable.value.copy(selection = current.copy(channels = channels))
+    }
+
+    fun switchChannel(playback: PlaybackViewModel, channel: CatalogItem) {
+        val current = mutable.value.selection ?: return
+        if (playback !== current.playback) return
+        val selected = current.channels.firstOrNull { it.id == channel.id } ?: return
+        tune(selected, current.channels)
     }
 
     fun expand(enabled: Boolean) {

@@ -27,7 +27,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import io.github.antocanza.iptvreceiver.R
 import io.github.antocanza.iptvreceiver.ReceiverApplication
-import io.github.antocanza.iptvreceiver.data.Favourites
 import io.github.antocanza.iptvreceiver.data.WatchTarget
 import io.github.antocanza.iptvreceiver.model.*
 import io.github.antocanza.iptvreceiver.playback.ExoPlaybackEngine
@@ -41,14 +40,14 @@ internal fun livePlayer(app: ReceiverApplication, repository: CatalogRepository,
     channel: CatalogItem, source: PlaybackSource, onStart: () -> Unit): ExoPlaybackEngine {
     val format = session.account.preferredLiveFormat
     return ExoPlaybackEngine(app, source, volumeLevelingEnabled = app.playbackPreferences.volumeLevelingEnabled.value,
-        resolveLive = { ts -> repository.stream(session.connection, channel, if (ts) "ts" else format) },
+        resolveLive = { ts -> repository.liveSources(session, channel, if (ts) "ts" else format) },
         canSwitchToTs = format == "m3u8" && session.account.liveFormats.any { it.trim().equals("ts", true) },
         onFirstPlayback = onStart)
 }
 
 @Composable
 internal fun LiveBrowser(repository: CatalogRepository, session: Session, receiver: ReceiverViewModel,
-    favourites: Favourites, revision: Long, leave: () -> Unit, guide: (CatalogItem) -> Unit) {
+    revision: Long, leave: () -> Unit, guide: (CatalogItem) -> Unit) {
     val app = LocalContext.current.applicationContext as ReceiverApplication
     val browser: LiveBrowserViewModel = viewModel(factory = viewModelFactory {
         initializer {
@@ -65,8 +64,12 @@ internal fun LiveBrowser(repository: CatalogRepository, session: Session, receiv
     val full = state.expanded || inPictureInPicture()
     val categories = rememberNavController()
     val saved = rememberSaveableStateHolder()
+    fun tuneFromCatalog(channel: CatalogItem) {
+        browser.tune(channel, receiver.channels)
+    }
     fun back() {
         when {
+            selection?.playback?.dismissChannels() == true -> Unit
             state.expanded -> browser.expand(false)
             categories.previousBackStackEntry != null -> categories.popBackStack()
             else -> { browser.stop(); leave() }
@@ -76,6 +79,7 @@ internal fun LiveBrowser(repository: CatalogRepository, session: Session, receiv
         browser.stop()
         guide(item)
     }
+    BackHandler(enabled = state.expanded, onBack = ::back)
     ScreenFrame(stringResource(R.string.live_tv), back = ::back, fullscreen = full, action = {
         ActionIcon(R.drawable.ic_star, stringResource(R.string.favourites)) {
             categories.navigate("saved") { launchSingleTop = true }
@@ -102,18 +106,18 @@ internal fun LiveBrowser(repository: CatalogRepository, session: Session, receiv
                     saved.SaveableStateProvider("channels") {
                         NavHost(categories, startDestination = "groups") {
                             composable("groups") {
-                                ChannelList(repository, session, null, revision, selection, browser::tune) {
+                                ChannelList(repository, session, null, revision, selection, ::tuneFromCatalog) {
                                     categories.navigate("channels/${Uri.encode(it)}")
                                 }
                             }
                             composable("channels/{id}") { entry ->
                                 ChannelList(repository, session, entry.arguments?.getString("id"), revision, selection,
-                                    browser::tune, parent = { categories.popBackStack() }) {
+                                    ::tuneFromCatalog, parent = { categories.popBackStack() }) {
                                     categories.navigate("channels/${Uri.encode(it)}")
                                 }
                             }
                             composable("saved") {
-                                FavouritesScreen(repository, session.connection, favourites, revision, true, browser::tune,
+                                LiveFavourites(repository, session.connection, revision, browser::tune,
                                     playingId = selection?.channel?.id)
                             }
                         }
@@ -128,13 +132,17 @@ internal fun LiveBrowser(repository: CatalogRepository, session: Session, receiv
                 Column(panel) {
                     Box(if (full) Modifier.fillMaxSize() else Modifier.fillMaxWidth().weight(0.54f)) {
                         PlaybackScreen(selection.playback, full, browser::expand, onGuide = { openGuide(channel) },
-                            title = channel.title, leavePlayer = { browser.expand(false) }, preview = !full)
+                            title = channel.title, leavePlayer = ::back, preview = !full,
+                            target = WatchTarget(channel), repository = repository, connection = session.connection,
+                            channels = selection.channels, previous = selection.previous,
+                            onChannelsLoaded = { browser.channelsLoaded(selection.playback, it) },
+                            onChannel = { browser.switchChannel(selection.playback, it) })
                     }
                     if (!full) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(channel.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            FavouriteButton(favourites, channel)
+                            FavouriteButton(channel)
                             ActionIcon(R.drawable.ic_calendar, stringResource(R.string.tv_guide)) { openGuide(channel) }
                             ActionIcon(R.drawable.ic_close, stringResource(R.string.stop_playback)) { browser.stop() }
                         }
@@ -144,7 +152,6 @@ internal fun LiveBrowser(repository: CatalogRepository, session: Session, receiv
             }
         }
     }
-    BackHandler(enabled = state.expanded) { browser.expand(false) }
 }
 
 @Composable

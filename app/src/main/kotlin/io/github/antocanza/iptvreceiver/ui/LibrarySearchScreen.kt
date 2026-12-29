@@ -26,12 +26,16 @@ import io.github.antocanza.iptvreceiver.model.ContentType
 @Composable
 internal fun LibrarySearchScreen(model: LibrarySearchViewModel, back: () -> Unit, openItem: (CatalogItem) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
+    val library = LocalPersonalLibrary.current
+    fun openTitle(item: CatalogItem) {
+        library?.select(item, state.matches)
+        openItem(item)
+    }
     val focus = LocalFocusManager.current
     val tv = LocalTv.current
     val field = remember { FocusRequester() }
     val selectedType = remember { FocusRequester() }
-    val grid = if (tv) rememberSaveable(state.query, state.filter, saver = LazyGridState.Saver) { LazyGridState() }
-        else rememberLazyGridState()
+    val grid = rememberSaveable(state.query, state.filter, saver = LazyGridState.Saver) { LazyGridState() }
     if (!tv) LaunchedEffect(model) {
         if (model.state.value.query.isEmpty()) field.requestFocus()
     }
@@ -41,10 +45,7 @@ internal fun LibrarySearchScreen(model: LibrarySearchViewModel, back: () -> Unit
             IconButton(onClick = back, modifier = Modifier.tvFocus()) {
                 Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
             }
-            BrowseSearchField(state.query, {
-                if (!tv) grid.requestScrollToItem(0)
-                model.search(it)
-            }, stringResource(R.string.search_everything),
+            BrowseSearchField(state.query, model::search, stringResource(R.string.search_everything),
                 Modifier.weight(1f).then(if (tv) Modifier.focusProperties { down = selectedType } else Modifier.focusRequester(field)),
                 startEditing = state.query.isEmpty())
         }
@@ -82,6 +83,7 @@ internal fun LibrarySearchScreen(model: LibrarySearchViewModel, back: () -> Unit
         }
         if (tv) {
             TvCatalogGrid(grid, if (largeText) 1 else 2, state.matches.size,
+                hasTitles = state.matches.isNotEmpty(),
                 keyAt = { index -> state.matches[index].let { "${it.type}:${it.id}" } },
                 tools = { enterResults ->
                     filters(if (state.failures.isEmpty()) enterResults else Modifier)
@@ -90,7 +92,7 @@ internal fun LibrarySearchScreen(model: LibrarySearchViewModel, back: () -> Unit
                     if (noMatches) empty()
                 }) { index, modifier, visible ->
                 val item = state.matches[index]
-                LibrarySearchCard(item, modifier, visible) { openItem(item) }
+                LibrarySearchCard(item, modifier, visible) { openTitle(item) }
             }
             return@Column
         }
@@ -102,7 +104,7 @@ internal fun LibrarySearchScreen(model: LibrarySearchViewModel, back: () -> Unit
             if (state.failures.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { errors() }
             if (noMatches) item(span = { GridItemSpan(maxLineSpan) }) { empty() }
             items(state.matches, key = { "${it.type}:${it.id}" }) { item ->
-                LibrarySearchCard(item, Modifier, true) { focus.clearFocus(); openItem(item) }
+                LibrarySearchCard(item, Modifier, true) { focus.clearFocus(); openTitle(item) }
             }
         }
     }
@@ -111,7 +113,7 @@ internal fun LibrarySearchScreen(model: LibrarySearchViewModel, back: () -> Unit
 @Composable
 private fun LibrarySearchCard(item: CatalogItem, modifier: Modifier, visible: Boolean, open: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Card(onClick = open, modifier = modifier.fillMaxWidth()) {
+    LibraryCard(item, modifier, open) {
         Row(Modifier.padding(12.dp).heightIn(min = 72.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CatalogArtwork(item, Modifier.width(if (item.type == ContentType.LIVE) 72.dp else 48.dp)
@@ -122,8 +124,9 @@ private fun LibrarySearchCard(item: CatalogItem, modifier: Modifier, visible: Bo
                 Text(listOfNotNull(item.type.label(), item.metadata.year?.toString()).joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
-            Icon(painterResource(if (item.type == ContentType.LIVE) R.drawable.ic_play else R.drawable.ic_chevron_right),
+            if (LocalTv.current) Icon(painterResource(if (item.type == ContentType.LIVE) R.drawable.ic_play else R.drawable.ic_chevron_right),
                 null, Modifier.size(20.dp), tint = colors.primary)
+            else Spacer(Modifier.width(32.dp))
         }
     }
 }

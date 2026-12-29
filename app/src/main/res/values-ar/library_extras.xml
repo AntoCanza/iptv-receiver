@@ -1,0 +1,26 @@
+<resources>
+  <string name="library_title">قوائمي</string>
+  <string name="library_favorites">المفضلة</string>
+  <string name="library_watchlist">المشاهدة لاحقًا</string>
+  <string name="library_news">حلقات جديدة</string>
+  <string name="library_news_count">حلقات جديدة · %1$d</string>
+  <string name="library_next">التالي · الموسم %1$d · الحلقة %2$d</string>
+  <string name="library_add_favorite">إضافة إلى المفضلة</string>
+  <string name="library_remove_favorite">إزالة من المفضلة</string>
+  <string name="library_add_watchlist">إضافة إلى المشاهدة لاحقًا</string>
+  <string name="library_remove_watchlist">إزالة من المشاهدة لاحقًا</string>
+  <string name="library_options">إدارة قوائم %1$s</string>
+  <string name="library_hold">اضغط مطولًا على موافق لفتح القوائم</string>
+  <string name="library_move_up">نقل لأعلى</string>
+  <string name="library_move_down">نقل لأسفل</string>
+  <string name="library_clear_news">وضع علامة مقروء</string>
+  <string name="library_empty">استخدم النجمة في الكتالوج أو صفحة التفاصيل لإضافة عناوين.</string>
+  <string name="library_empty_news">تظهر هنا الحلقات الجديدة للمسلسلات التي تشاهدها أو تحفظها.</string>
+  <string name="library_check">البحث عن حلقات جديدة</string>
+  <string name="library_hide">إخفاء من متابعة المشاهدة</string>
+  <string name="library_hide_help">يظل تقدمك محفوظًا. سيظهر العنوان مجددًا عند تشغيله.</string>
+  <string name="library_hold_hide">اضغط مطولًا على موافق للإخفاء</string>
+  <string name="library_restore">إظهار العناوين المخفية مجددًا</string>
+  <string name="library_failed">تعذر تحديث بعض القوائم. حاول مجددًا.</string>
+  <string name="library_save_failed">تعذر حفظ التغييرات. حاول مجددًا.</string>
+</resources>

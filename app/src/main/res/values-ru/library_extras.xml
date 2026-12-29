@@ -1,0 +1,26 @@
+<resources>
+  <string name="library_title">Мои списки</string>
+  <string name="library_favorites">Избранное</string>
+  <string name="library_watchlist">Посмотреть позже</string>
+  <string name="library_news">Новые серии</string>
+  <string name="library_news_count">Новые серии · %1$d</string>
+  <string name="library_next">Далее · С%1$d · Э%2$d</string>
+  <string name="library_add_favorite">Добавить в избранное</string>
+  <string name="library_remove_favorite">Убрать из избранного</string>
+  <string name="library_add_watchlist">Добавить в «Посмотреть позже»</string>
+  <string name="library_remove_watchlist">Убрать из «Посмотреть позже»</string>
+  <string name="library_options">Управление списками для %1$s</string>
+  <string name="library_hold">Удерживайте ОК для перехода к спискам</string>
+  <string name="library_move_up">Переместить вверх</string>
+  <string name="library_move_down">Переместить вниз</string>
+  <string name="library_clear_news">Отметить как прочитанное</string>
+  <string name="library_empty">Нажмите звезду в каталоге или в карточке, чтобы добавить фильм или сериал.</string>
+  <string name="library_empty_news">Здесь появятся новые серии сериалов, которые вы смотрите или сохранили.</string>
+  <string name="library_check">Проверить новые серии</string>
+  <string name="library_hide">Скрыть из «Продолжить просмотр»</string>
+  <string name="library_hide_help">Позиция сохранится. При новом просмотре карточка вернётся.</string>
+  <string name="library_hold_hide">Удерживайте ОК, чтобы скрыть</string>
+  <string name="library_restore">Показать скрытые карточки</string>
+  <string name="library_failed">Часть списков не обновилась. Повторите попытку.</string>
+  <string name="library_save_failed">Не удалось сохранить изменения. Повторите попытку.</string>
+</resources>

@@ -1,0 +1,26 @@
+<resources>
+  <string name="library_title">Mes listes</string>
+  <string name="library_favorites">Favoris</string>
+  <string name="library_watchlist">À voir</string>
+  <string name="library_news">Nouveaux épisodes</string>
+  <string name="library_news_count">Nouveaux épisodes · %1$d</string>
+  <string name="library_next">Suivant · S%1$d · E%2$d</string>
+  <string name="library_add_favorite">Ajouter aux favoris</string>
+  <string name="library_remove_favorite">Retirer des favoris</string>
+  <string name="library_add_watchlist">Ajouter à la liste À voir</string>
+  <string name="library_remove_watchlist">Retirer de la liste À voir</string>
+  <string name="library_options">Gérer les listes de %1$s</string>
+  <string name="library_hold">Maintenez OK pour voir les listes</string>
+  <string name="library_move_up">Monter</string>
+  <string name="library_move_down">Descendre</string>
+  <string name="library_clear_news">Marquer comme lu</string>
+  <string name="library_empty">Utilisez l’étoile dans le catalogue ou sur la fiche pour ajouter un titre.</string>
+  <string name="library_empty_news">Les nouveaux épisodes des séries que vous regardez ou enregistrez apparaîtront ici.</string>
+  <string name="library_check">Chercher de nouveaux épisodes</string>
+  <string name="library_hide">Masquer dans Reprendre la lecture</string>
+  <string name="library_hide_help">La progression reste enregistrée. Le titre reviendra à la prochaine lecture.</string>
+  <string name="library_hold_hide">Maintenez OK pour masquer</string>
+  <string name="library_restore">Réafficher les titres masqués</string>
+  <string name="library_failed">Certaines listes n’ont pas été actualisées. Réessayez.</string>
+  <string name="library_save_failed">Échec de l’enregistrement. Réessayez.</string>
+</resources>

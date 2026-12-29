@@ -15,10 +15,11 @@ class LocalizationResourcesTest {
     private val placeholders = Regex("%[0-9]+\\$[sd]")
 
     @Test fun `every supported language has every app string with matching format arguments`() {
-        val english = strings(File(resources, "values/strings.xml"))
+        val names = listOf("strings", "player_extras", "library_extras", "episode_extras")
+        val english = names.flatMap { strings(File(resources, "values/$it.xml")).toList() }.toMap()
         assertTrue(english.isNotEmpty())
         for (qualifier in qualifiers) {
-            val translated = strings(File(resources, "values-$qualifier/strings.xml"))
+            val translated = names.flatMap { strings(File(resources, "values-$qualifier/$it.xml")).toList() }.toMap()
             assertEquals("Missing or extra keys for $qualifier", english.keys, translated.keys)
             english.forEach { (key, default) ->
                 val value = checkNotNull(translated[key])

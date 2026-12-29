@@ -1,0 +1,14 @@
+<resources>
+  <string name="player_live_list">Canais</string>
+  <string name="player_live_previous">Último canal</string>
+  <string name="player_live_channel_up">Canal seguinte</string>
+  <string name="player_live_channel_down">Canal anterior</string>
+  <string name="player_live_next">A seguir</string>
+  <string name="player_live_no_schedule">Sem informações do programa</string>
+  <string name="player_live_loading">A carregar canais…</string>
+  <string name="player_live_no_channels">Não há mais canais nesta lista</string>
+  <string name="player_live_channel_error">Não foi possível carregar os canais</string>
+  <string name="player_live_remote_hint">↓ Canais · ← CH− · CH+ →</string>
+  <string name="player_track_scope_series">Guardado para esta série</string>
+  <string name="player_track_scope_account">Predefinição desta conta</string>
+</resources>

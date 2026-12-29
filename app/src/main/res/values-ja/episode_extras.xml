@@ -1,0 +1,6 @@
+<resources>
+  <string name="next_episode">次のエピソード</string>
+  <string name="autoplay_next">次のエピソードを自動再生</string>
+  <string name="autoplay_next_help">再生が終わると10秒後に次のエピソードが始まります。戻るボタンで一覧に戻ります。</string>
+  <string name="autoplay_in">あと%1$d秒で再生</string>
+</resources>

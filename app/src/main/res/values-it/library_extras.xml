@@ -1,0 +1,26 @@
+<resources>
+  <string name="library_title">Le mie liste</string>
+  <string name="library_favorites">Preferiti</string>
+  <string name="library_watchlist">Da vedere</string>
+  <string name="library_news">Nuovi episodi</string>
+  <string name="library_news_count">Nuovi episodi · %1$d</string>
+  <string name="library_next">Prossima · S%1$d · E%2$d</string>
+  <string name="library_add_favorite">Aggiungi ai preferiti</string>
+  <string name="library_remove_favorite">Rimuovi dai preferiti</string>
+  <string name="library_add_watchlist">Aggiungi a «Da vedere»</string>
+  <string name="library_remove_watchlist">Rimuovi da «Da vedere»</string>
+  <string name="library_options">Gestisci le liste per %1$s</string>
+  <string name="library_hold">Tieni premuto OK per le liste</string>
+  <string name="library_move_up">Sposta su</string>
+  <string name="library_move_down">Sposta giù</string>
+  <string name="library_clear_news">Segna come letto</string>
+  <string name="library_empty">Aggiungi un titolo usando la stella nel catalogo o nella sua scheda.</string>
+  <string name="library_empty_news">Qui vedrai i nuovi episodi delle serie che guardi o salvi.</string>
+  <string name="library_check">Cerca nuovi episodi</string>
+  <string name="library_hide">Nascondi da «Continua a guardare»</string>
+  <string name="library_hide_help">Il progresso rimane salvato. Il titolo riapparirà quando lo guarderai di nuovo.</string>
+  <string name="library_hold_hide">Tieni premuto OK per nascondere</string>
+  <string name="library_restore">Mostra di nuovo i titoli nascosti</string>
+  <string name="library_failed">Alcune liste non sono state aggiornate. Riprova.</string>
+  <string name="library_save_failed">Impossibile salvare le modifiche. Riprova.</string>
+</resources>

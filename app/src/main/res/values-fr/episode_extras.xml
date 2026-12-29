@@ -1,0 +1,6 @@
+<resources>
+  <string name="next_episode">Épisode suivant</string>
+  <string name="autoplay_next">Lire automatiquement l’épisode suivant</string>
+  <string name="autoplay_next_help">L’épisode suivant démarre 10 secondes après la fin de la vidéo. Retour affiche la liste des épisodes.</string>
+  <string name="autoplay_in">Début dans %1$d s</string>
+</resources>

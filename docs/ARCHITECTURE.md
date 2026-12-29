@@ -50,7 +50,7 @@ clients and the Windows client below remain design proposals.
 - Android 8.0 (API 26) minimum; compile SDK 37.2, target API 36 and Build Tools 36.0.0.
 - Device language by default, English fallback and ten selectable interface languages; see [localization](LOCALIZATION.md).
 
-The current application is 0.2.1 (versionCode 22). The [version catalog](../gradle/libs.versions.toml) pins the Android Gradle plugin, Kotlin, the Compose compiler plugin and Media3. The [Gradle Wrapper](../gradle/wrapper/gradle-wrapper.properties) pins Gradle and its distribution checksum. CI uses JDK 21 and the application targets Java 17 bytecode. See the [build settings](../README.md#run-locally). AGP provides built-in Kotlin for Android, so do not also apply `org.jetbrains.kotlin.android`.
+The current application is 0.4.0 (versionCode 24). The [version catalog](../gradle/libs.versions.toml) pins the Android Gradle plugin, Kotlin, the Compose compiler plugin and Media3. The [Gradle Wrapper](../gradle/wrapper/gradle-wrapper.properties) pins Gradle and its distribution checksum. CI uses JDK 21 and the application targets Java 17 bytecode. See the [build settings](../README.md#run-locally). AGP provides built-in Kotlin for Android, so do not also apply `org.jetbrains.kotlin.android`.
 
 Lint treats correctness warnings as errors. Dependency-version and target-SDK migration notices remain informational. Dependencies are handled through Dependabot review; the deliberately pinned API 36 target must be reviewed against current platform/store requirements before release. This avoids an unrelated upstream release unexpectedly breaking a development build.
 
@@ -58,7 +58,7 @@ Lint treats correctness warnings as errors. Dependency-version and target-SDK mi
 
 The configuration UI mode selects TV independently of width, orientation and night mode. A tablet in landscape keeps the touch layout. The TV Home and catalog grids share the same session, filtered repositories, view models, watch progress and download storage as mobile. Search and credential editors activate on explicit selection.
 
-The TV grid follows column indices and restores a content key with a bounded index fallback. TV controls draw a two-tone outline at the active focus target. Screen entry waits for the resumed navigation entry. Video uses the existing Media3 engine with a remote transport and no automatic picture-in-picture. Opening the guide from a live player pauses it. Returning resumes the previous play state.
+The TV grid follows column indices and restores a content key with a bounded index fallback. TV controls draw a two-tone outline at the active focus target. Screen entry waits for the resumed navigation entry. Video uses the existing Media3 engine with a remote transport and no automatic picture-in-picture. The full guide stops a browser preview. Opening the guide from a standalone player pauses it and returning restores its previous play state.
 
 ## Platform expansion
 
@@ -169,13 +169,13 @@ flowchart TD
 
 Optional `ContentMetadata` enriches catalog and detail models at the provider boundary. Browsing uses only metadata returned by the list request; details are fetched only when opened. Missing detail fields preserve listing metadata. Catalog sort and genre selection are saved with the navigation entry, along with the grid position. Details use a compact phone layout, expandable synopsis/credits, a reachable movie Play action and one selected season at a time. Extra artwork still loads only while visible. Provider metadata and external trailer URLs are not added to durable watch history.
 
-Home presents six destinations including Live TV, Movies, Series, TV guide, Watch history and Downloads, plus Favourites, Search and Settings. Account details/logout, server information, language, parental controls, download preferences and history/progress clearing live under Settings. The login screen also exposes the last connected account's offline library until explicit logout. Login retains a language icon before authentication; content screens keep the header focused on Back and the current title. Optional server timezone/clock values are settings-only sign-in snapshots, never used to rewrite the connection or playback address.
+Home presents six destinations including Live TV, Movies, Series, TV guide, Watch history and Downloads, plus My lists, Search and Settings. Account details/logout, server information, language, parental controls, download preferences and history/progress clearing live under Settings. The login screen also exposes the last connected account's offline library until explicit logout. Login retains a language icon before authentication; content screens keep the header focused on Back and the current title. Optional server timezone/clock values are settings-only sign-in snapshots, never used to rewrite the connection or playback address.
 
 The Live TV navigation entry owns one `LiveBrowserViewModel`. Changing categories retains its player. Choosing a different authorized channel clears the previous player before the replacement starts. Expansion resizes the same video surface. A visible schedule debounces focus changes for 350 ms and tracks programme boundaries. The protected repository keeps at most twelve schedules for validating replay requests.
 
-Favourites store ordered type and ID pairs in app-private preferences keyed by account. Listings resolve through the same in-memory catalog index and current parental policy as history. Removing a favourite does not affect playback history or progress.
+My lists and the live favourites filter share one ordered list of typed identifiers. The first import for each account retains the order of the local 0.3.0 library and appends any additional favourites from the 0.2.1 preferences in their saved order. An atomic write records the combined library and its format version together. The original preferences stay intact. A later removal cannot trigger a second import. Listings resolve through the current parental policy, including IDs that belong to a group of quality variants. Removing a favourite leaves playback history and progress intact.
 
-Home reads the same account-specific, policy-filtered history as the history screen. It offers up to eight resumable entries, considering only the latest entry per movie or series. A tap follows the detail playback path and checks authorization and the saved position again. History keeps the separate Resume or Start over dialog. The signed-in navigation stack is retained while Downloads is open and discarded on sign-out.
+Home reads the same account-specific, policy-filtered history as the history screen. It offers up to eight resumable or next-episode entries, considering only the latest entry per movie or series. A tap follows the detail playback path and checks authorization and the saved position again. History keeps the separate Resume or Start over dialog. The signed-in navigation stack is retained while Downloads is open and discarded on sign-out.
 
 Settings also contains a parental panel with memory-only authentication. `ParentalControls` persists a salted password verifier and immutable policy; its default policy blocks adult content even before setup. Reset constructs the default policy and removes the password and all account/category selections atomically. `ParentalCatalogRepository` wraps the provider contract to enforce category descendants, provider adult flags and adult labels consistently, including all-title searches and stream resolution. The panel alone uses the unfiltered repository after password verification to list categories. Policy revisions recreate catalog ViewModels and clear/refilter visible history. History identifiers are resolved against provider listings so legacy records cannot bypass category restrictions. Provider failures and unreadable settings fail closed. See [security](../SECURITY.md#parental-controls) for storage, reset behavior and classification limits.
 
@@ -192,6 +192,7 @@ flowchart TD
     Search --> Seasons
     Home --> Resume[Continue watching]
     Resume --> Player
+    Player -. Back from a streaming episode .-> Seasons
     Home --> Live[Live TV categories]
     Home --> Movies[Movie categories]
     Home --> Series[Series categories]
@@ -220,7 +221,7 @@ flowchart TD
 
 Nested category routes can repeat. Branch categories may also contain media, so the browser requests both child categories and media for the selected category. Root categories with absent/missing parents remain accessible. Cyclic provider hierarchies need an explicit fallback before broad provider support is claimed.
 
-Navigation arguments contain only content types and IDs. Credentials and playback URLs stay in memory and never enter navigation routes or saved-state bundles. The current selected detail item is held in the session ViewModel. Full restoration of a detail/player route after process death is a future release gate, not an implemented capability.
+Navigation arguments contain only content types and IDs. Credentials and playback URLs stay in memory and never enter navigation routes or saved-state bundles. The session ViewModel retains the current title and optional episode. After authorization, Home and Watch history shortcuts put one episode list behind the player. A launch from that list reuses it. The list resolves the requested identifier against the filtered catalog and restores the season, row and position. Sign-out discards the selection. Android process death can still require reopening the title.
 
 ## State and lifecycle
 
@@ -243,7 +244,11 @@ The engine also retains the screen-awake policy and exposes its state through th
 
 ## Implemented persistence and remaining cache work
 
-`PlaybackPreferences` exposes the app-wide volume leveling switch as a StateFlow. The private preference defaults to enabled when absent. Both streaming and downloads read it before constructing the player. The [audio processor](CACHE_AND_PLAYBACK.md#volume-leveling) belongs to that player and has no access to the provider, account or stored media.
+## Persistence and catalog refresh
+
+`CachedCatalogRepository` keeps bounded account-scoped category and listing snapshots. Disk reads trigger a background refresh to repopulate artwork. In-memory lists refresh after 15 minutes on access. Entries expire after a day. `ParentalCatalogRepository` filters before grouping quality variants and authorizes playback and guide access by the original IDs. Selection uses the display mode, decoder capabilities and quality markers. Alternative streams remain in memory. A single Media3 player tries authorized alternative qualities sequentially, retaining VOD position. Archive and offline paths are excluded from this fallback.
+
+`PersonalLibraryStore` stores ordered references, hidden cards and episode observations privately per account. Home resolves those references against the current policy and checks followed series while active. Account or policy changes discard the resolved state. Track language preferences use account and optional series keys.
 
 Optional encrypted connection storage and durable watch history are implemented. `ViewingStore` owns a version-1 app-private SQLite database with indexed progress/history tables and transactional writes. Account keys hash normalized server/account identifiers; connection names and password changes do not create new history. History records contain content/episode identifiers, display titles, stream extensions and last playback-start timestamps. Artwork, provider responses, playback URLs and credentials are never serialized. Old atomic files import once per account in one transaction. Unsupported versions fail visibly without overwriting sources; import markers prevent old files from resurrecting subsequent edits or cleared data.
 

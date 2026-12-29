@@ -66,7 +66,8 @@ private fun PlaybackViewModel.playOnTv() {
  * would otherwise consume the first OK just to make its buttons visible.
  */
 @Composable
-internal fun TvPlaybackControls(model: PlaybackViewModel, guide: (() -> Unit)?, title: String, leave: (() -> Unit)?) {
+internal fun TvPlaybackControls(model: PlaybackViewModel, guide: (() -> Unit)?, title: String, leave: (() -> Unit)?,
+    channelAction: ((ChannelAction) -> Unit)? = null) {
     val player = model.player
     val center = remember { FocusRequester() }
     val tools = remember { FocusRequester() }
@@ -116,6 +117,18 @@ internal fun TvPlaybackControls(model: PlaybackViewModel, guide: (() -> Unit)?, 
     if (showInfo) StreamInfo(model) { showInfo = false }
     Box(Modifier.fillMaxSize().onPreviewKeyEvent { event ->
         val key = event.nativeKeyEvent
+        if (!inTools && channelAction != null) {
+            val action = when (key.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> ChannelAction.Down
+                KeyEvent.KEYCODE_DPAD_RIGHT -> ChannelAction.Up
+                KeyEvent.KEYCODE_DPAD_DOWN -> ChannelAction.List
+                else -> null
+            }
+            if (action != null) {
+                if (key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0) channelAction(action)
+                return@onPreviewKeyEvent true
+            }
+        }
         val command = tvTransport(key.keyCode, inTools) ?: return@onPreviewKeyEvent false
         if (command == TvTransport.GUIDE && guide == null) return@onPreviewKeyEvent false
         // A held arrow can scrub repeatedly. A held OK must never alternate play/pause.
@@ -129,7 +142,8 @@ internal fun TvPlaybackControls(model: PlaybackViewModel, guide: (() -> Unit)?, 
         .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.8f), Color.Transparent, Color.Black.copy(alpha = 0.95f))))
         .padding(16.dp)) {
         Box(Modifier.onFocusChanged { inTools = it.hasFocus }.focusGroup()) {
-            PlaybackTools(model, guide, title = title, back = leave, firstTool = tools)
+            PlaybackTools(model, guide, title = title, back = leave, firstTool = tools,
+                onChannels = channelAction?.let { action -> { action(ChannelAction.List) } })
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -151,7 +165,8 @@ internal fun TvPlaybackControls(model: PlaybackViewModel, guide: (() -> Unit)?, 
                 if (canSeek) Text(stringResource(R.string.player_pip_forward) + " →", Modifier.weight(1f), color = Color.White)
                 else Spacer(Modifier.weight(1f))
             }
-            if (model.isLive) Text(stringResource(R.string.live_tv), color = MaterialTheme.colorScheme.primary)
+            if (channelAction != null) Text(stringResource(R.string.player_live_remote_hint), color = MaterialTheme.colorScheme.primary)
+            else if (model.isLive) Text(stringResource(R.string.live_tv), color = MaterialTheme.colorScheme.primary)
             else if (visible) TvPlaybackProgress(model)
         }
     }

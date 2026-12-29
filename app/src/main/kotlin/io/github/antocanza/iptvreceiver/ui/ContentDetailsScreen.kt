@@ -37,6 +37,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.antocanza.iptvreceiver.R
 import io.github.antocanza.iptvreceiver.data.PlaybackProgress
 import io.github.antocanza.iptvreceiver.data.WatchTarget
@@ -45,6 +48,7 @@ import io.github.antocanza.iptvreceiver.model.ContentMetadata
 import io.github.antocanza.iptvreceiver.model.Episode
 import io.github.antocanza.iptvreceiver.model.Season
 import io.github.antocanza.iptvreceiver.model.artworkUrls
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private enum class DetailControl { Primary, Episode, Restart, Mark, Download, Season }
@@ -54,6 +58,19 @@ internal fun tvSeasonEpisode(episodes: List<Episode>, focusedId: String?, sugges
     episodes.firstOrNull { it.id == focusedId }
         ?: episodes.firstOrNull { it.id == suggested?.id }
         ?: episodes.firstOrNull()
+
+/** History contains a snapshot. Only the current, authorized series can supply a playable episode. */
+internal fun episodeById(episodes: List<Episode>, id: String?): Episode? =
+    if (id.isNullOrBlank()) null else episodes.firstOrNull { it.id == id }
+
+/** The narrow layout also puts the overview, and some series put an About tab, above the season picker. */
+internal fun episodeListStart(wide: Boolean, hasAbout: Boolean): Int =
+    1 + (if (wide) 0 else 1) + (if (hasAbout) 1 else 0)
+
+/** TV focus brings a partly visible control into view. Touch has no subsequent focus request. */
+internal fun episodeRowVisible(top: Int, bottom: Int, viewportStart: Int, viewportEnd: Int, tv: Boolean): Boolean =
+    if (tv) top < viewportEnd && bottom > viewportStart
+    else top >= viewportStart && bottom <= viewportEnd
 
 @Composable
 internal fun DetailsScreen(
@@ -69,6 +86,7 @@ internal fun DetailsScreen(
     downloaded: Set<List<String>> = emptySet(),
     downloadBusy: Boolean = false,
     openDownloads: () -> Unit = {},
+    returnEpisode: Episode? = null,
 ) {
     if (state.busy) { Loading(); return }
     state.error?.let { ErrorState(it, retry); return }
@@ -83,7 +101,15 @@ internal fun DetailsScreen(
     val suggested = remember(series, progress.entries) { continueEpisode(item, series?.episodes.orEmpty(), progress.entries) }
     val movieProgress = progress.entries[WatchTarget(item).key]
     val progressReady = !progress.busy && !progress.failed
-    var selectedSeason by rememberSaveable(item.id) { mutableStateOf<Int?>(null) }
+    // Seed a new entry once. A later choice in this screen outranks the Home/history shortcut.
+    val initialEpisode = remember(series, returnEpisode) {
+        val rows = series?.episodes.orEmpty()
+        episodeById(rows, returnEpisode?.id) ?: returnEpisode?.takeIf { it.season > 0 && it.number > 0 }?.let { previous ->
+            // A saved SD stream can now have an HD representative with a different provider ID.
+            rows.singleOrNull { it.season == previous.season && it.number == previous.number }
+        }
+    }
+    var selectedSeason by rememberSaveable(item.id) { mutableStateOf(initialEpisode?.season) }
     LaunchedEffect(item.id, series, progressReady) {
         if (!tv && selectedSeason == null && progressReady) selectedSeason = suggested?.season ?: seasons.firstOrNull()
     }
@@ -91,8 +117,10 @@ internal fun DetailsScreen(
     val seasonInfo = series?.seasons?.firstOrNull { it.number == seasonNumber }
     val episodes = remember(series, seasonNumber) { series?.episodes?.filter { it.season == seasonNumber }
         ?.sortedWith(compareBy<Episode> { it.number }.thenBy { it.id }).orEmpty() }
-    var selectedEpisodeId by rememberSaveable(item.id) { mutableStateOf<String?>(null) }
-    var control by rememberSaveable(item.id) { mutableStateOf(DetailControl.Primary) }
+    var selectedEpisodeId by rememberSaveable(item.id) { mutableStateOf(initialEpisode?.id) }
+    var control by rememberSaveable(item.id) {
+        mutableStateOf(if (initialEpisode != null) DetailControl.Episode else DetailControl.Primary)
+    }
     val continuation = if (tv) tvSeasonEpisode(episodes, selectedEpisodeId, suggested) else suggested
     val listState = rememberLazyListState()
     val visibleKeys by remember { derivedStateOf {
@@ -113,6 +141,22 @@ internal fun DetailsScreen(
         selectedEpisodeId = episode.id
         control = action
     }
+    // Autoplay can advance into a different season while this entry is off-screen.
+    // Apply each new destination only once so ordinary browsing retains its own focus.
+    var lastReturnId by rememberSaveable(item.id) { mutableStateOf(initialEpisode?.id) }
+    LaunchedEffect(initialEpisode?.id) {
+        if (initialEpisode != null && initialEpisode.id != lastReturnId) {
+            lastReturnId = initialEpisode.id
+            about = false
+            focusEpisode(initialEpisode, DetailControl.Episode)
+        }
+    }
+    fun playSelected(episode: Episode, restart: Boolean) {
+        // Continue can advance while the player is open. Back still belongs to the episode just played.
+        about = false
+        focusEpisode(episode, DetailControl.Episode)
+        playEpisode(episode, restart)
+    }
     val primary: @Composable () -> Unit = {
         if (movie != null || continuation != null) {
             val intoList = if (!tv) Modifier else Modifier.focusRequester(primaryRequester).onPreviewKeyEvent { event ->
@@ -124,7 +168,7 @@ internal fun DetailsScreen(
             }
             Button(onClick = {
                 if (movie != null) playMovie(movie.item, false)
-                else if (continuation != null) playEpisode(continuation, false)
+                else if (continuation != null) playSelected(continuation, false)
             }, enabled = canPlay, modifier = intoList.fillMaxWidth().heightIn(min = 52.dp)
                 .tvLibraryFocus(canPlay && control == DetailControl.Primary) { control = DetailControl.Primary }) {
                 Icon(painterResource(R.drawable.ic_play), null)
@@ -137,13 +181,28 @@ internal fun DetailsScreen(
         val scale = LocalDensity.current.fontScale
         val wide = maxWidth >= 780.dp && maxHeight >= 360.dp && scale <= 1.35f
         val small = maxWidth < 410.dp || scale > 1.3f
-        if (tv && !showAbout && continuation != null && control != DetailControl.Primary && control != DetailControl.Season) {
-            // A resumed episode may not yet be composed in a long season.
-            LaunchedEffect(continuation.id, wide) {
-                withFrameNanos { }
-                if ("episode:${continuation.id}" !in visibleKeys) {
-                    val preceding = (if (wide) 0 else 1) + (if (hasAbout) 1 else 0) + 1
-                    listState.scrollToItem(preceding + episodes.indexOf(continuation))
+        val rowToRestore = when {
+            showAbout || !progressReady || control == DetailControl.Primary || control == DetailControl.Season -> null
+            tv -> continuation
+            else -> episodeById(episodes, selectedEpisodeId)
+        }
+        if (rowToRestore != null) {
+            val owner = LocalLifecycleOwner.current
+            LaunchedEffect(owner, rowToRestore.id, episodes, wide, hasAbout) {
+                owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    // Keep the existing LazyColumn offset whenever possible. A distant row needs to
+                    // enter composition before its TV play button can request focus.
+                    val start = episodeListStart(wide, hasAbout)
+                    // Progress controls can increase the height of the rows as the player closes.
+                    if (!tv) withFrameNanos { }
+                    val layout = snapshotFlow { listState.layoutInfo }.first { it.totalItemsCount == start + episodes.size }
+                    val row = layout.visibleItemsInfo.firstOrNull { it.key == "episode:${rowToRestore.id}" }
+                    if (row == null || !episodeRowVisible(row.offset, row.offset + row.size,
+                            layout.viewportStartOffset, layout.viewportEndOffset, tv)) {
+                        listState.scrollToItem(start + episodes.indexOf(rowToRestore))
+                    }
+                    // Touch only needs a one-time scroll. A later rotation should keep the reader's new position.
+                    if (!tv) control = DetailControl.Primary
                 }
             }
         }
@@ -160,6 +219,7 @@ internal fun DetailsScreen(
                         if (metadata.genres.isNotEmpty()) Text(metadata.genres.joinToString(" · "),
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    LibraryStar(item, series?.episodes)
                 }
                 if (progress.busy || progress.saving) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (progress.failed) {
@@ -244,7 +304,7 @@ internal fun DetailsScreen(
                             visible = "episode:${episode.id}" in visibleKeys,
                             active = control.takeIf { continuation == episode },
                             primary = primaryRequester.takeIf { wide && canPlay },
-                            play = { restart -> playEpisode(episode, restart) },
+                            play = { restart -> playSelected(episode, restart) },
                             mark = { setWatched(episode, point?.watched != true) },
                             onFocus = { focusEpisode(episode, it) }) {
                             DownloadAction(target, downloaded, downloadBusy, download, openDownloads, compact = true,
@@ -252,8 +312,9 @@ internal fun DetailsScreen(
                                     focusEpisode(episode, DetailControl.Download)
                                 })
                         } else EpisodeCard(episode, point, progressReady, canPlay, small,
+                            selected = episode.id == selectedEpisodeId,
                             visible = "episode:${episode.id}" in visibleKeys,
-                            play = { restart -> playEpisode(episode, restart) },
+                            play = { restart -> playSelected(episode, restart) },
                             mark = { setWatched(episode, point?.watched != true) }) {
                             DownloadAction(target, downloaded, downloadBusy, download, openDownloads, compact = true)
                         }
@@ -372,11 +433,11 @@ private fun RowScope.EpisodeSummary(episode: Episode, point: PlaybackProgress?, 
 
 @Composable
 private fun EpisodeCard(episode: Episode, point: PlaybackProgress?, ready: Boolean, enabled: Boolean, small: Boolean,
-    visible: Boolean, play: (Boolean) -> Unit, mark: () -> Unit, download: @Composable () -> Unit) {
+    selected: Boolean, visible: Boolean, play: (Boolean) -> Unit, mark: () -> Unit, download: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val playLabel = stringResource(R.string.action_for_title, watchPlayLabel(point), episode.title)
     Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer)) {
+        colors = CardDefaults.cardColors(containerColor = if (selected) colors.secondaryContainer else colors.surfaceContainer)) {
         Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClickLabel = playLabel) { play(false) }
             .padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (episode.imageUrls.isNotEmpty() && !small) ProviderArtwork(episode.imageUrls,

@@ -1,8 +1,10 @@
 package io.github.antocanza.iptvreceiver.ui
 
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -40,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -65,7 +69,14 @@ import androidx.media3.ui.R as PlayerR
 import io.github.antocanza.iptvreceiver.R
 import io.github.antocanza.iptvreceiver.MainActivity
 import io.github.antocanza.iptvreceiver.data.InvalidStreamSchemeException
+import io.github.antocanza.iptvreceiver.data.TrackPreferences
+import io.github.antocanza.iptvreceiver.data.WatchTarget
+import io.github.antocanza.iptvreceiver.data.accountKey
+import io.github.antocanza.iptvreceiver.model.CatalogItem
+import io.github.antocanza.iptvreceiver.model.CatalogRepository
+import io.github.antocanza.iptvreceiver.model.ContentType
 import io.github.antocanza.iptvreceiver.model.FailureReason
+import io.github.antocanza.iptvreceiver.model.ProviderConnection
 import io.github.antocanza.iptvreceiver.playback.PlaybackRecoveryState
 import kotlinx.coroutines.delay
 
@@ -73,7 +84,10 @@ import kotlinx.coroutines.delay
 @Composable
 fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenChange: (Boolean) -> Unit,
     onGuide: (() -> Unit)? = null, title: String = "", leavePlayer: (() -> Unit)? = null,
-    preview: Boolean = false) {
+    target: WatchTarget? = null, repository: CatalogRepository? = null, connection: ProviderConnection? = null,
+    channels: List<CatalogItem> = emptyList(), previous: CatalogItem? = null,
+    onChannel: ((CatalogItem) -> Unit)? = null, onChannelsLoaded: (List<CatalogItem>) -> Unit = {},
+    offlineAccount: String? = null, preview: Boolean = false) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val activity = LocalActivity.current
     val tv = LocalTv.current
@@ -81,6 +95,25 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
     val inPip = pip?.presenting == true
     if (tv && !preview && leavePlayer != null) BackHandler(onBack = leavePlayer)
     val player = model.player
+    val context = LocalContext.current.applicationContext
+    DisposableEffect(model, connection, offlineAccount, target?.item?.id) {
+        val account = offlineAccount ?: connection?.let { runCatching { accountKey(it) }.getOrNull() }
+        if (account != null && target != null) {
+            val series = target.item.takeIf { it.type == ContentType.SERIES }?.id
+            model.bindTracks(TrackPreferences(context.getSharedPreferences("playback", Context.MODE_PRIVATE), account, series))
+        }
+        onDispose { model.dismissChannels() }
+    }
+    val live = remember(model, target?.item?.id, connection, repository, preview) {
+        if (!preview && model.isLive && target?.item?.type == ContentType.LIVE && repository != null && connection != null) {
+            model.channels(repository, connection, target.item, channels, previous)
+        } else null
+    }
+    val channelAction: ((ChannelAction) -> Unit)? = if (live != null && onChannel != null && !inPip) {
+        { action -> live.command(action, onChannelsLoaded, onChannel) }
+    } else null
+    val panel = live?.panel?.collectAsStateWithLifecycle()?.value
+    val openChannels: (() -> Unit)? = channelAction?.let { action -> { action(ChannelAction.List) } }
     val recoveryState by model.recoveryState.collectAsStateWithLifecycle()
     val keepScreenOn by model.keepScreenOn.collectAsStateWithLifecycle()
     val display by model.display.collectAsStateWithLifecycle()
@@ -88,7 +121,10 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
         pip?.attach(model)
         onDispose { pip?.detach(model) }
     }
-    SideEffect { pip?.update() }
+    SideEffect {
+        pip?.update()
+        if (inPip || preview) model.dismissChannels()
+    }
     var controlsVisible by remember(player) { mutableStateOf(true) }
     var failed by remember(player) { mutableStateOf(player.playerError != null) }
     var buffering by remember(player) { mutableStateOf(player.playbackState == Player.STATE_BUFFERING) }
@@ -144,9 +180,15 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
     val colors = MaterialTheme.colorScheme
     val reconnecting = recoveryState == PlaybackRecoveryState.RECONNECTING
     val terminalFailure = !reconnecting && (failed || recoveryState == PlaybackRecoveryState.FAILED)
-    Box(Modifier.fillMaxSize().background(colors.scrim)) {
+    Box(Modifier.fillMaxSize().background(colors.scrim).onPreviewKeyEvent { event ->
+        if (channelAction == null) return@onPreviewKeyEvent false
+        val key = event.nativeKeyEvent
+        val action = channelKey(key.keyCode, hasGuide = onGuide != null && panel == null) ?: return@onPreviewKeyEvent false
+        if (key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0) channelAction(action)
+        true
+    }) {
         AndroidView(factory = { DisplayPlayerView(it).apply {
-            useController = !tv && !inPip && !preview
+            useController = !tv && !inPip && !preview && panel == null
             this.player = player
             setEnableComposeSurfaceSyncWorkaround(true)
             setVideoDisplay(display)
@@ -174,8 +216,10 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
             it.setVideoDisplay(display)
             if (tv) return@AndroidView
             pip?.setSourceView(it)
-            it.useController = !inPip && !preview
+            val hadController = it.useController
+            it.useController = !inPip && !preview && panel == null
             if (!it.useController) it.hideController()
+            else if (!hadController) it.showController()
             val controllerView = it
             it.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { controlsVisible = controllerView.isControllerFullyVisible })
             controlsVisible = it.isControllerFullyVisible
@@ -195,11 +239,14 @@ fun PlaybackScreen(model: PlaybackViewModel, fullscreen: Boolean, onFullscreenCh
             ActionIcon(R.drawable.ic_display, stringResource(R.string.full_screen),
                 Modifier.align(Alignment.BottomEnd).padding(6.dp).background(colors.scrim.copy(alpha = 0.75f),
                     MaterialTheme.shapes.medium)) { onFullscreenChange(true) }
-        } else if (tv && !preview) {
-            if (!terminalFailure) TvPlaybackControls(model, onGuide, title, leavePlayer)
-        } else if (!preview && !inPip) PlaybackTools(model, onGuide, controlsVisible, title = title, back = leavePlayer.takeIf { fullscreen },
-            onPictureInPicture = pip?.takeIf { it.supported }?.let { { it.enter() } })
-        if (terminalFailure) {
+        } else if (!preview && panel == null && !inPip) {
+            if (tv && !terminalFailure) TvPlaybackControls(model, onGuide, title, leavePlayer, channelAction)
+            else if (!tv) PlaybackTools(model, onGuide, controlsVisible, title = title, back = leavePlayer.takeIf { fullscreen },
+                onPictureInPicture = pip?.takeIf { it.supported }?.let { { it.enter() } }, onChannels = openChannels)
+        }
+        if (panel != null && channelAction != null && onChannel != null) {
+            ChannelOverlay(live, panel, channelAction, onChannel, onGuide)
+        } else if (terminalFailure) {
             if (!inPip) PlaybackFailure(Modifier.align(Alignment.Center), message = when {
                 invalidStreamScheme -> FailureReason.INVALID_STREAM.localized()
                 decodingFailure -> stringResource(R.string.playback_decoding_failed)

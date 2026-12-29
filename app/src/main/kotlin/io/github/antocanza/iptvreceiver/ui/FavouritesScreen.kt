@@ -17,9 +17,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.antocanza.iptvreceiver.R
-import io.github.antocanza.iptvreceiver.data.Favourites
-import io.github.antocanza.iptvreceiver.data.favouriteKey
-import io.github.antocanza.iptvreceiver.data.favourites
+import io.github.antocanza.iptvreceiver.data.LibraryRef
+import io.github.antocanza.iptvreceiver.data.SavedList
+import io.github.antocanza.iptvreceiver.data.accountKey
+import io.github.antocanza.iptvreceiver.data.libraryRef
+import io.github.antocanza.iptvreceiver.data.resolveLibraryItems
 import io.github.antocanza.iptvreceiver.model.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +31,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal class FavouritesViewModel(
+/** Only resolves the active live filter. PersonalLibraryViewModel owns membership and ordering. */
+internal class LiveFavouritesViewModel(
     private val repository: CatalogRepository,
     private val connection: ProviderConnection,
 ) : ViewModel() {
@@ -37,12 +40,12 @@ internal class FavouritesViewModel(
     val state = mutable.asStateFlow()
     private var loadJob: Job? = null
 
-    fun load(keys: Set<String>) {
+    fun load(keys: List<LibraryRef>) {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             mutable.value = CatalogState()
             mutable.value = try {
-                val items = withContext(Dispatchers.Default) { repository.favourites(connection, keys) }
+                val items = withContext(Dispatchers.Default) { repository.resolveLibraryItems(connection, keys) }
                 CatalogState(busy = false, items = items)
             } catch (error: CancellationException) {
                 throw error
@@ -54,30 +57,37 @@ internal class FavouritesViewModel(
 }
 
 @Composable
-internal fun FavouriteButton(favourites: Favourites, item: CatalogItem, modifier: Modifier = Modifier) {
-    val keys by favourites.keys.collectAsStateWithLifecycle()
-    val saved = item.favouriteKey in keys
+internal fun FavouriteButton(item: CatalogItem, modifier: Modifier = Modifier) {
+    val library = LocalPersonalLibrary.current ?: return
+    val saved = item.libraryRef in library.state.data.favorites
     ActionIcon(R.drawable.ic_star, stringResource(if (saved) R.string.remove_favourite else R.string.add_favourite),
-        modifier, selected = saved) { favourites.toggle(item) }
+        modifier, selected = saved) { library.model.toggle(item, SavedList.Favorites) }
 }
 
 @Composable
-internal fun FavouritesScreen(repository: CatalogRepository, connection: ProviderConnection,
-    favourites: Favourites, revision: Long, liveOnly: Boolean, open: (CatalogItem) -> Unit, playingId: String? = null) {
-    val model: FavouritesViewModel = viewModel(key = "favourites:$revision", factory = viewModelFactory {
-        initializer { FavouritesViewModel(repository, connection) }
-    })
-    val keys by favourites.keys.collectAsStateWithLifecycle()
-    val selected = remember(keys, liveOnly) {
-        if (liveOnly) keys.filterTo(linkedSetOf()) { it.startsWith("LIVE:") } else keys
+internal fun LiveFavourites(repository: CatalogRepository, connection: ProviderConnection, revision: Long,
+    tune: (CatalogItem, List<CatalogItem>) -> Unit, playingId: String? = null) {
+    val library = LocalPersonalLibrary.current ?: return
+    if (!library.state.loaded) {
+        if (library.state.loadFailed) Text(stringResource(R.string.library_failed)) else Loading()
+        return
     }
-    val state by model.state.collectAsStateWithLifecycle()
-    var loaded by remember(model) { mutableStateOf<Set<String>?>(null) }
+    val account = remember(connection) { accountKey(connection) }
+    val model: LiveFavouritesViewModel = viewModel(key = "favourites:$account:$revision", factory = viewModelFactory {
+        initializer { LiveFavouritesViewModel(repository, connection) }
+    })
+    val keys = library.state.data.favorites
+    val selected = remember(keys) { keys.filter { it.type == ContentType.LIVE } }
+    val state = key(model) { model.state.collectAsStateWithLifecycle().value }
+    var loaded by remember(model) { mutableStateOf<Set<LibraryRef>?>(null) }
     LaunchedEffect(model, selected) {
         if (loaded?.containsAll(selected) != true) model.load(selected)
-        loaded = selected
+        loaded = selected.toSet()
     }
-    val visible = remember(state.items, selected) { state.items.filter { it.favouriteKey in selected } }
+    val visible = remember(state.items, selected) {
+        val channels = state.items.associateBy { it.libraryRef }
+        selected.mapNotNull(channels::get)
+    }
     when {
         state.busy -> Loading()
         state.error != null -> ErrorState(checkNotNull(state.error)) { model.load(selected) }
@@ -88,12 +98,9 @@ internal fun FavouritesScreen(repository: CatalogRepository, connection: Provide
         }
         else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            itemsIndexed(visible, key = { _, item -> item.favouriteKey }) { index, item ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CatalogCard(item, row = true, visible = true, showType = !liveOnly, playing = item.id == playingId,
-                        modifier = Modifier.weight(1f).tvInitialFocus(index == 0).tvFocus()) { open(item) }
-                    FavouriteButton(favourites, item)
-                }
+            itemsIndexed(visible, key = { _, item -> item.id }) { index, item ->
+                CatalogCard(item, row = true, visible = true, playing = item.id == playingId,
+                    modifier = Modifier.tvInitialFocus(index == 0).tvFocus()) { tune(item, visible) }
             }
         }
     }

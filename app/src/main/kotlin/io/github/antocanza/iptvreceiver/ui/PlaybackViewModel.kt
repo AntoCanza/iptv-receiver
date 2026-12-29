@@ -5,6 +5,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import io.github.antocanza.iptvreceiver.data.PlaybackProgress
+import io.github.antocanza.iptvreceiver.data.TrackPreferences
+import io.github.antocanza.iptvreceiver.model.CatalogItem
+import io.github.antocanza.iptvreceiver.model.CatalogRepository
+import io.github.antocanza.iptvreceiver.model.ProviderConnection
 import io.github.antocanza.iptvreceiver.playback.PlaybackEngine
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -29,6 +33,19 @@ class PlaybackViewModel(private val engine: PlaybackEngine, landscape: Boolean, 
     val fullscreen = mutableFullscreen.asStateFlow()
     private val mutableDisplay = MutableStateFlow(VideoDisplay())
     val display = mutableDisplay.asStateFlow()
+    internal var trackMemory: PlaybackTracks? = null
+        private set
+
+    internal fun bindTracks(preferences: TrackPreferences) {
+        if (trackMemory == null) trackMemory = PlaybackTracks(player, preferences)
+    }
+
+    private var browser: LiveChannels? = null
+    internal fun channels(repository: CatalogRepository, connection: ProviderConnection, current: CatalogItem,
+        channels: List<CatalogItem>, previous: CatalogItem?): LiveChannels =
+        browser ?: LiveChannels(viewModelScope, repository, connection, current, channels, previous).also { browser = it }
+
+    fun dismissChannels(): Boolean = browser?.dismiss() == true
 
     private var started = false
     private var released = false
@@ -75,7 +92,10 @@ class PlaybackViewModel(private val engine: PlaybackEngine, landscape: Boolean, 
     fun setDisplay(display: VideoDisplay) { mutableDisplay.value = display }
 
     fun onHostStopped(changingConfigurations: Boolean) {
-        if (!changingConfigurations) pause()
+        if (!changingConfigurations) {
+            dismissChannels()
+            pause()
+        }
     }
 
     val canSkip: Boolean get() = !released && !isLive && player.isCurrentMediaItemSeekable &&
@@ -133,6 +153,8 @@ class PlaybackViewModel(private val engine: PlaybackEngine, landscape: Boolean, 
         saveProgress()
         progressJob?.cancel()
         if (onProgress != null) player.removeListener(listener)
+        trackMemory?.release()
+        dismissChannels()
         engine.release()
     }
 }

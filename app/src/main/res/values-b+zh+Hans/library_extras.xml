@@ -1,0 +1,26 @@
+<resources>
+  <string name="library_title">我的列表</string>
+  <string name="library_favorites">收藏</string>
+  <string name="library_watchlist">稍后观看</string>
+  <string name="library_news">新剧集</string>
+  <string name="library_news_count">新剧集 · %1$d</string>
+  <string name="library_next">下一集 · 第 %1$d 季 · 第 %2$d 集</string>
+  <string name="library_add_favorite">加入收藏</string>
+  <string name="library_remove_favorite">取消收藏</string>
+  <string name="library_add_watchlist">加入稍后观看</string>
+  <string name="library_remove_watchlist">从稍后观看中移除</string>
+  <string name="library_options">管理 %1$s 的列表</string>
+  <string name="library_hold">长按确定键查看列表</string>
+  <string name="library_move_up">上移</string>
+  <string name="library_move_down">下移</string>
+  <string name="library_clear_news">标为已读</string>
+  <string name="library_empty">点按目录或详情页中的星标即可添加。</string>
+  <string name="library_empty_news">您观看或收藏的剧集更新后会显示在这里。</string>
+  <string name="library_check">检查剧集更新</string>
+  <string name="library_hide">从继续观看中隐藏</string>
+  <string name="library_hide_help">播放进度会保留。再次播放时将重新显示。</string>
+  <string name="library_hold_hide">长按确定键隐藏</string>
+  <string name="library_restore">再次显示已隐藏的内容</string>
+  <string name="library_failed">部分列表更新失败，请重试。</string>
+  <string name="library_save_failed">保存失败，请重试。</string>
+</resources>

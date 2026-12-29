@@ -97,6 +97,12 @@ class PlaybackDeviceChecks : Instrumentation() {
                 finish(Activity.RESULT_OK, result)
                 return
             }
+            if (viewingPhase == "buffer") {
+                checkPlaybackBuffers(::passed)
+                result.putString("result", "PASS; completed=$completed; playback buffers")
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             if (viewingPhase == "data") {
                 ViewingStoreChecks(targetContext, ::passed).run()
                 result.putString("result", "PASS; completed=$completed; synthetic viewing storage")
@@ -115,13 +121,15 @@ class PlaybackDeviceChecks : Instrumentation() {
                 finish(Activity.RESULT_OK, result)
                 return
             }
-            val demo = tvNavigation || viewingPhase == "ui" || viewingPhase == "dashboard" || viewingPhase == "portrait"
+            val demo = tvNavigation || viewingPhase in setOf("ui", "dashboard", "portrait", "livingRoom", "lists")
             val fixture = if (demo || screenSleep) startMediaFixture() else null
             val intent = Intent(targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             if (fixture != null) intent.putExtra("store_preview", true).putExtra("preview_fixture_port", android.net.Uri.parse(fixture).port)
             activity = startActivitySync(intent) as MainActivity
             if (!screenSleep) onMain { activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
             if (tvNavigation) tvNavigationChecks()
+            else if (viewingPhase == "lists") savedListChecks()
+            else if (viewingPhase == "livingRoom") livingRoomChecks(checkNotNull(fixture))
             else if (screenSleep) screenSleepChecks(checkNotNull(fixture))
             else if (viewingPhase == "dashboard" || viewingPhase == "portrait") dashboardChecks(viewingPhase == "portrait")
             else if (viewingPhase == "ui") viewingUiChecks()
@@ -226,7 +234,8 @@ class PlaybackDeviceChecks : Instrumentation() {
             uiAutomation.takeScreenshot()?.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
         }
         passed("local-only AVC video renders frames, resumes and seeks with the fixture server stopped")
-        uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        // The player arrow leaves the video in both orientations. Android Back exits fullscreen first.
+        click(label(R.string.back))
         waitUntil { visible(label(R.string.download_ready)) }
         repeat(20) { if (app.downloads.playback(id).second?.positionMs?.let { it >= 30_000 } == true) return@repeat; SystemClock.sleep(100) }
         check(app.downloads.playback(id).second?.positionMs?.let { it >= 30_000 } == true)
@@ -370,9 +379,318 @@ class PlaybackDeviceChecks : Instrumentation() {
         waitUntil(60_000) { model.state.value.session != null && !model.history.value.busy }
         return model
     }
+    /** Exercise both remote OK and touch shortcuts. Only the demo account can reach this phase. */
+    private fun savedListChecks() = runBlocking {
+        check(!real)
+        val catalog = checkNotNull(StorePreview.create(activity.intent)).first
+        val tv = isTelevision(activity.resources.configuration.uiMode)
+        val app = targetContext.applicationContext as ReceiverApplication
+        homeReady()
+        lateinit var model: ReceiverViewModel
+        onMain { model = ViewModelProvider.create(activity)["store-preview", ReceiverViewModel::class] }
+        val connection = checkNotNull(model.state.value.session).connection
+        check(connection.serverUrl == "https://example.invalid")
+        val store = PersonalLibraryStore(app.filesDir.resolve("personal-library"), connection)
+        val movies = catalog.items(connection, ContentType.MOVIE, null)
+        val first = movies[0]
+        val second = movies[1]
+        fun key(code: Int) { sendKeyDownUpSync(code); SystemClock.sleep(430) }
+        fun capture(name: String) {
+            SystemClock.sleep(420)
+            targetContext.cacheDir.resolve("review-$name.png").outputStream().use {
+                checkNotNull(uiAutomation.takeScreenshot()).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+        fun options(item: CatalogItem) {
+            SystemClock.sleep(450)
+            if (tv) {
+                val time = SystemClock.uptimeMillis()
+                val code = android.view.KeyEvent.KEYCODE_DPAD_CENTER
+                sendKeySync(android.view.KeyEvent(time, time, android.view.KeyEvent.ACTION_DOWN, code, 0))
+                SystemClock.sleep(900)
+                sendKeySync(android.view.KeyEvent(time, SystemClock.uptimeMillis(), android.view.KeyEvent.ACTION_UP, code, 0))
+            } else click(activity.getString(R.string.library_options, item.title))
+        }
+        fun saved(condition: (PersonalLibraryData) -> Boolean) {
+            repeat(50) {
+                if (condition(store.read())) return
+                SystemClock.sleep(120)
+            }
+            error("Saved list not updated")
+        }
+        try {
+            store.update { PersonalLibraryData() }
+            app.watchHistoryStore.clear(connection)
+            app.playbackProgressStore.clear(connection)
+            model.refreshHistory().join()
+            click(label(R.string.movies))
+            if (tv) {
+                waitUi("Featured movies")
+                SystemClock.sleep(500)
+                key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            } else click("Featured movies")
+            waitUi(first.title)
+            capture("catalog")
+            options(first)
+            waitUi(label(R.string.library_add_favorite))
+            capture("save")
+            if (tv) key(android.view.KeyEvent.KEYCODE_DPAD_CENTER) else click(label(R.string.library_add_favorite))
+            saved { it.favorites == listOf(first.libraryRef) }
+            if (tv) {
+                SystemClock.sleep(450)
+                key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+            }
+            options(second)
+            if (tv) key(android.view.KeyEvent.KEYCODE_DPAD_CENTER) else click(label(R.string.library_add_favorite))
+            saved { it.favorites == listOf(first.libraryRef, second.libraryRef) }
+            options(second)
+            if (tv) {
+                waitUi(label(R.string.library_add_watchlist))
+                key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+                key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            } else click(label(R.string.library_add_watchlist))
+            saved { it.watchLater == listOf(second.libraryRef) }
+            passed("Saved movies from the grid without starting playback, using OK or a touch star")
+            repeat(2) { key(android.view.KeyEvent.KEYCODE_BACK) }
+            homeReady()
+            click(label(R.string.library_title))
+            waitUi(first.title)
+            waitUi(second.title)
+            capture("library")
+            click(label(R.string.library_move_down))
+            saved { it.favorites.first() == second.libraryRef }
+            click(label(R.string.library_watchlist))
+            waitUi(second.title)
+            click(label(R.string.library_remove_watchlist))
+            saved { it.watchLater.isEmpty() && it.favorites.size == 2 }
+            passed("Reordering persists independently of the Watch later list")
+            key(android.view.KeyEvent.KEYCODE_BACK)
+            homeReady()
+            val active = WatchTarget(first)
+            app.watchHistoryStore.record(connection, active)
+            app.playbackProgressStore.save(connection, active, PlaybackProgress(37_000, 120_000))
+            model.refreshHistory().join()
+            waitUi(label(R.string.continue_watching))
+            if (tv) {
+                val hide = label(R.string.library_hide)
+                val entry = nodes().first { node -> node.actionList.any { it.label == hide } }
+                check(entry.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+            } else click(label(R.string.library_hide))
+            click(label(R.string.library_hide))
+            saved { it.hidden.containsKey(first.libraryRef) }
+            check(app.playbackProgressStore.read(connection, active)?.positionMs == 37_000L)
+            click(label(R.string.library_title))
+            click(label(R.string.library_restore))
+            saved { it.hidden.isEmpty() }
+            key(android.view.KeyEvent.KEYCODE_BACK)
+            waitUi(first.title)
+            passed("Hiding and restoring a Home card preserves the resume position")
+
+            val channel = catalog.items(connection, ContentType.LIVE, "featured")[2]
+            click(label(R.string.live_tv))
+            click("Discover")
+            click(channel.title)
+            click(label(R.string.add_favourite))
+            saved { it.favorites == listOf(second.libraryRef, first.libraryRef, channel.libraryRef) }
+            click(label(R.string.stop_playback))
+            waitUntil { view() == null }
+            click(label(R.string.favourites))
+            waitUi(channel.title)
+            SystemClock.sleep(500)
+            check(!visible(first.title) && !visible(second.title))
+            passed("The preview star updates My lists and the live filter shows saved channels only")
+            checkFavouriteImport()
+        } finally {
+            store.update { PersonalLibraryData() }
+            app.watchHistoryStore.clear(connection)
+            app.playbackProgressStore.clear(connection)
+        }
+    }
+
+    /** Exercise Android's 0.2.1 preference format with a disposable account and a private test directory. */
+    private fun checkFavouriteImport() {
+        val user = java.util.UUID.randomUUID().toString()
+        val account = ProviderConnection("Upgrade", "https://example.invalid", user, "fixture")
+        val key = accountKey(account)
+        val old = targetContext.getSharedPreferences("favourites", android.content.Context.MODE_PRIVATE)
+        val directory = targetContext.cacheDir.resolve(user)
+        check(!old.contains(key) && directory.mkdir())
+        try {
+            val value = """["LIVE:12","SERIES:34","LIVE:12"]"""
+            old.edit().putString(key, value).apply()
+            fun library() = PersonalLibraryStore(directory, account, targetContext::legacyFavouriteKeys)
+            val channel = LibraryRef(ContentType.LIVE, "12")
+            val series = LibraryRef(ContentType.SERIES, "34")
+            check(library().read().favorites == listOf(channel, series))
+            library().update { it.toggle(SavedList.Favorites, channel) }
+            check(library().read().favorites == listOf(series))
+            check(old.getString(key, null) == value)
+            passed("Android favourites import once, retain their order and never restore a later removal")
+        } finally {
+            old.edit().remove(key).apply()
+            directory.resolve("$key.bin").delete()
+            directory.delete()
+        }
+    }
+
+    /** This phase uses only the debug catalog and a loopback WAV. No real account data is read. */
+    private fun livingRoomChecks(fixture: String) = runBlocking {
+        check(!real)
+        val catalog = checkNotNull(StorePreview.create(activity.intent)).first
+        val tv = isTelevision(activity.resources.configuration.uiMode)
+        val app = targetContext.applicationContext as ReceiverApplication
+        homeReady()
+        lateinit var model: ReceiverViewModel
+        onMain { model = ViewModelProvider.create(activity)["store-preview", ReceiverViewModel::class] }
+        val connection = checkNotNull(model.state.value.session).connection
+        check(connection.serverUrl == "https://example.invalid")
+        val store = PersonalLibraryStore(app.filesDir.resolve("personal-library"), connection)
+        val show = catalog.items(connection, ContentType.SERIES, null)[1]
+        val episodes = catalog.series(connection, show).episodes
+        val finished = WatchTarget(show, episodes[3])
+        val next = WatchTarget(show, episodes[4])
+        val after = WatchTarget(show, episodes[5])
+        val news = activity.getString(R.string.library_news_count, 1)
+        val firstMovie = catalog.items(connection, ContentType.MOVIE, null).first()
+        val previous = app.playbackPreferences.autoplayNext.value
+        fun back() { sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); SystemClock.sleep(450) }
+        fun capture(name: String) {
+            SystemClock.sleep(450)
+            targetContext.cacheDir.resolve("review-$name.png").outputStream().use {
+                checkNotNull(uiAutomation.takeScreenshot()).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+        fun playing(target: WatchTarget) = waitUntil(28_000) {
+            // The preview owns its player and only updates history once the channel actually plays.
+            val playingKey = if (target.item.type == ContentType.LIVE) {
+                model.history.value.entries.firstOrNull()?.target?.key
+            } else model.watchTarget?.key
+            playingKey == target.key && view()?.player?.isPlaying == true
+        }
+        fun end() {
+            onMain { checkNotNull(view()?.player).seekTo(119_500) }
+            waitUi(label(R.string.next_episode))
+        }
+        try {
+            app.playbackPreferences.setAutoplayNext(true)
+            app.watchHistoryStore.clear(connection)
+            app.playbackProgressStore.clear(connection)
+            val snapshot = EpisodeBaseline(episodes.dropLast(1).map { "s${it.season}e${it.number}" }.toSet(), emptySet(), 0)
+            store.update { PersonalLibraryData(favorites = listOf(show.libraryRef),
+                watchLater = listOf(firstMovie.libraryRef), shows = mapOf(show.id to snapshot)) }
+            app.watchHistoryStore.record(connection, finished)
+            app.playbackProgressStore.save(connection, finished,
+                PlaybackProgress(120_000L, 120_000L, completed = true, lastPlayedAtMillis = System.currentTimeMillis()))
+            model.refreshHistory().join()
+            waitUi(news)
+            waitUi(show.title)
+            capture("home")
+            click(news)
+            waitUi(label(R.string.library_news))
+            waitUi(activity.getString(R.string.season_number, 2) + " · " +
+                activity.getString(R.string.episode_number, 4, episodes.last().title))
+            capture("news")
+            click(label(R.string.library_watchlist))
+            waitUi(firstMovie.title)
+            click(label(R.string.library_favorites))
+            waitUi(show.title)
+            back()
+            passed("Saved lists and a single newly released episode are visible in the demo account")
+
+            click(show.title)
+            playing(next)
+            passed("Home starts the next season after completion, preserving numeric order")
+            end()
+            capture("next")
+            playing(after)
+            passed("Countdown replaces the ended player with exactly one new episode")
+            end()
+            back()
+            val selected = checkNotNull(after.episode)
+            waitUi(activity.getString(R.string.episode_number, selected.number, selected.title))
+            capture("episode")
+            back()
+            homeReady()
+            passed("Back cancels autoplay and returns through the correct season to Home")
+
+            click(label(R.string.live_tv))
+            click("Discover")
+            val live = catalog.items(connection, ContentType.LIVE, "featured")
+            click(live[0].title)
+            playing(WatchTarget(live[0]))
+            waitUi(label(R.string.stop_playback))
+            lateinit var previewPlayer: Player
+            onMain { previewPlayer = checkNotNull(view()?.player) }
+            if (tv) click(live[0].title) else click(label(R.string.full_screen))
+            waitUntil { view()?.player === previewPlayer && previewPlayer.isPlaying }
+            SystemClock.sleep(500)
+            check(!visible(label(R.string.stop_playback)))
+            passed("Expanding a live preview keeps the same player and connection")
+            capture("live")
+            if (tv) sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+            else click(label(R.string.player_live_list))
+            waitUi(live[1].title)
+            SystemClock.sleep(650)
+            onMain { check(view()?.player?.isPlaying == true) }
+            check(nodes().any { it.text?.contains("Blue horizons") == true })
+            capture("guide")
+            if (tv) {
+                sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+                SystemClock.sleep(250)
+                sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            } else click(live[1].title)
+            playing(WatchTarget(live[1]))
+            passed("Now and next is shown above uninterrupted live playback and changes channel")
+            if (tv) {
+                SystemClock.sleep(450)
+                sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_CHANNEL_UP)
+                playing(WatchTarget(live[2]))
+                SystemClock.sleep(450)
+                sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_LAST_CHANNEL)
+                playing(WatchTarget(live[1]))
+                SystemClock.sleep(450)
+                sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_CHANNEL_DOWN)
+                playing(WatchTarget(live[0]))
+                SystemClock.sleep(450)
+                passed("Channel up, last and channel down follow the active list")
+            }
+            if (tv) sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+            else click(label(R.string.player_live_list))
+            waitUi(live[2].title)
+            back()
+            onMain { check(view()?.player?.isPlaying == true) }
+            back()
+            waitUi(label(R.string.stop_playback))
+            onMain { check(view()?.player?.isPlaying == true) }
+            if (tv) sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_STOP)
+            else click(label(R.string.stop_playback))
+            waitUntil { view() == null }
+            waitUi(live[0].title)
+            passed("Back closes the overlay then restores the preview, Stop releases the player")
+
+            lateinit var fallback: ExoPlaybackEngine
+            onMain {
+                fallback = ExoPlaybackEngine(targetContext, PlaybackSource("http://127.0.0.1:1/unavailable.wav", "Test", false),
+                    alternatives = listOf(PlaybackSource("$fixture/fixture.wav", "Test", false)))
+                fallback.player.seekTo(18_000L)
+                fallback.prepareAndPlay()
+            }
+            try {
+                waitUntil(35_000) { fallback.player.isPlaying && fallback.player.currentPosition >= 18_000L }
+                passed("One player falls back from an unavailable variant to the local fixture at the saved position")
+            } finally { onMain { fallback.release() } }
+        } finally {
+            app.playbackPreferences.setAutoplayNext(previous)
+            store.update { PersonalLibraryData() }
+            app.watchHistoryStore.clear(connection)
+            app.playbackProgressStore.clear(connection)
+        }
+    }
+
     /** Run only against the debug preview. Keys must reach content without touching the IME. */
-    private fun tvNavigationChecks() {
-        check(!real && StorePreview.create(activity.intent) != null)
+    private fun tvNavigationChecks() = runBlocking {
+        check(!real)
+        val catalog = checkNotNull(StorePreview.create(activity.intent)).first
         check(isTelevision(activity.resources.configuration.uiMode))
         homeReady()
         fun focused(expected: String) {
@@ -420,6 +738,73 @@ class PlaybackDeviceChecks : Instrumentation() {
         press(android.view.KeyEvent.KEYCODE_DPAD_LEFT, label(R.string.watch_history))
         press(android.view.KeyEvent.KEYCODE_DPAD_LEFT, guide)
         checkCatalog(guide, "Discover")
+
+        // The demo deliberately reuses episode names and numbers across seasons.
+        // Verify both the season and the actionable row, not just the series heading.
+        val app = targetContext.applicationContext as ReceiverApplication
+        lateinit var model: ReceiverViewModel
+        onMain { model = ViewModelProvider.create(activity)["store-preview", ReceiverViewModel::class] }
+        val connection = checkNotNull(model.state.value.session).connection
+        check(connection.serverUrl == "https://example.invalid")
+        val show = catalog.items(connection, ContentType.SERIES, null)[1]
+        val episode = catalog.series(connection, show).episodes.single { it.season == 2 && it.number == 2 }
+        val target = WatchTarget(show, episode)
+        val row = activity.getString(R.string.episode_number, episode.number, episode.title)
+        val continuation = activity.getString(R.string.watch_continue_episode, episode.season, episode.number)
+        val history = label(R.string.watch_history)
+        fun playEpisode() {
+            sendKeyDownUpSync(ok)
+            waitUntil {
+                model.watchTarget?.key == target.key &&
+                    view()?.player?.let { it.isPlaying && it.currentPosition >= 14_000L } == true
+            }
+            // Wait for the incoming player to own Back, even on a fast local stream.
+            SystemClock.sleep(350)
+        }
+        fun backToEpisode() {
+            press(back, row)
+            waitUntil { view() == null }
+            waitUi(continuation)
+        }
+        try {
+            app.watchHistoryStore.clear(connection)
+            app.playbackProgressStore.clear(connection)
+            app.watchHistoryStore.record(connection, target)
+            app.playbackProgressStore.save(connection, target,
+                PlaybackProgress(15_000, 120_000, lastPlayedAtMillis = System.currentTimeMillis()))
+            model.refreshHistory().join()
+            waitUi(label(R.string.continue_watching))
+            press(down, show.title)
+            playEpisode()
+            backToEpisode()
+            check(uiAutomation.rootInActiveWindow?.packageName == targetContext.packageName)
+            targetContext.cacheDir.resolve("tv-episode-return.png").outputStream().use {
+                checkNotNull(uiAutomation.takeScreenshot()).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+            passed("TV Home resume returns to the selected episode in season two")
+
+            playEpisode()
+            backToEpisode()
+            press(back, show.title)
+            waitUi(label(R.string.continue_watching))
+            passed("TV playback from an episode row reuses details and restores the Home card")
+
+            press(android.view.KeyEvent.KEYCODE_DPAD_UP, history)
+            press(ok, activity.getString(R.string.action_for_title, label(R.string.resume_action), episode.title))
+            press(ok, label(R.string.resume_action))
+            playEpisode()
+            onMain { checkNotNull(view()?.player).seekTo(119_700L) }
+            waitUntil { view()?.player?.playbackState == Player.STATE_ENDED }
+            waitUntil { model.history.value.entries.singleOrNull()?.progress?.completed == true }
+            press(back, row)
+            waitUi(activity.getString(R.string.season_number, episode.season))
+            press(back, activity.getString(R.string.action_for_title, label(R.string.play), episode.title))
+            press(back, history)
+            passed("TV completed episode keeps focus instead of advancing and returns to history")
+        } finally {
+            app.watchHistoryStore.clear(connection)
+            app.playbackProgressStore.clear(connection)
+        }
     }
 
     private fun homeReady() {
@@ -482,6 +867,14 @@ class PlaybackDeviceChecks : Instrumentation() {
         check(remembered.values.all { it.positionMs >= 900_000 && it.canResume })
         click(label(R.string.watch_history))
         for (target in targets) {
+            fun returnToHistory() {
+                sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                target.episode?.let {
+                    waitUi(activity.getString(R.string.season_number, it.season))
+                    sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                }
+                waitUi(label(R.string.watch_history))
+            }
             click(target.item.title, privateLabel = true)
             waitUi(label(R.string.resume_title))
             val point = remembered.getValue(target.key)
@@ -492,8 +885,7 @@ class PlaybackDeviceChecks : Instrumentation() {
             onMain { (view()?.player as ExoPlayer).setVideoFrameMetadataListener { _, _, _, _ -> frames.incrementAndGet() } }
             waitUntil { frames.get() > 10 }
             onMain { check(checkNotNull(view()?.player).currentPosition < point.positionMs + 30_000); view()?.player?.pause() }
-            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-            waitUi(label(R.string.watch_history))
+            returnToHistory()
             check(visible("15:"))
             passed("${target.item.type} normal history and Resume retain 15-minute position after process restart and render video")
             click(target.item.title, privateLabel = true)
@@ -501,8 +893,7 @@ class PlaybackDeviceChecks : Instrumentation() {
             click(label(R.string.restart_action))
             waitUntil(60_000) { view()?.player?.isPlaying == true }
             onMain { check(checkNotNull(view()?.player).currentPosition < 10_000); view()?.player?.pause() }
-            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-            waitUi(label(R.string.watch_history))
+            returnToHistory()
             val limit = SystemClock.elapsedRealtime() + 5_000
             while ((app.playbackProgressStore.load(session.connection)[target.key]?.positionMs ?: Long.MAX_VALUE) >= 10_000 && SystemClock.elapsedRealtime() < limit) SystemClock.sleep(100)
             check(checkNotNull(app.playbackProgressStore.load(session.connection)[target.key]).positionMs < 10_000)
@@ -629,6 +1020,7 @@ class PlaybackDeviceChecks : Instrumentation() {
                     val search = nodes().first { it.className?.toString() == "android.widget.EditText" }
                     check(search.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Rai") }))
                     click(channel.title, 30_000, privateLabel = true)
+                    click(label(R.string.full_screen))
                     waitUntil(60_000) { view()?.player?.playbackState == Player.STATE_READY && view()?.player?.isPlaying == true }
                     SystemClock.sleep(9_000)
                     onMain { status("live controller fully visible=" + view()?.isControllerFullyVisible) }
@@ -946,7 +1338,10 @@ class PlaybackDeviceChecks : Instrumentation() {
             override fun pause() = player.pause()
             override fun release() = player.release()
         }
-        attach(wrapper)
+        val memory = mutableMapOf<String, String?>()
+        val prefs = TrackPreferences("synthetic", "series", memory::get) { key, value -> memory[key] = value }
+        val tracksModel = attach(wrapper)
+        onMain { tracksModel.bindTracks(prefs) }
         waitUntil { player.playbackState == Player.STATE_READY || player.playerError != null }
         onMain { check(player.playerError == null) }
         status("subtitle fixture ready without text")
@@ -966,8 +1361,20 @@ class PlaybackDeviceChecks : Instrumentation() {
             val numberedName = nodes().mapNotNull { it.text?.toString() }.first { it.contains(name) }
             click(numberedName); click(activity.getString(android.R.string.ok))
             waitUntil { player.currentCues.cues.any { it.text.toString().contains(cue) } }
+            onMain {
+                check(prefs.preference(true) == language)
+                // Simulate the following episode changing both the group IDs and subtitle order.
+                val next = listOf("it", "en").map { tag -> MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse("$base/$tag.vtt"))
+                    .setMimeType(MimeTypes.TEXT_VTT).setLanguage(tag).setId("next-$tag").build() }
+                player.setMediaItem(MediaItem.Builder().setUri("$base/next.wav").setSubtitleConfigurations(next).build())
+                player.prepare()
+                player.play()
+            }
+            waitUntil { player.isPlaying && player.currentCues.cues.any { it.text.toString().contains(cue) } }
+            passed("Selected subtitle language restored after changing episode and track order")
             click(label(R.string.player_subtitles)); click(activity.getString(androidx.media3.ui.R.string.exo_track_selection_none)); click(activity.getString(android.R.string.ok))
             waitUntil { C.TRACK_TYPE_TEXT in player.trackSelectionParameters.disabledTrackTypes && player.currentCues.cues.isEmpty() }
+            onMain { check(prefs.preference(true) == SUBTITLES_OFF) }
             passed("subtitle language=$language, rendered cue and full Off including forced captions")
         }
         onMain { player.setMediaItem(MediaItem.fromUri("$base/fixture.wav")); player.prepare(); player.play() }
@@ -1010,6 +1417,25 @@ class PlaybackDeviceChecks : Instrumentation() {
         val show = catalog.items(connection, ContentType.SERIES, null)[1]
         val episode = catalog.series(connection, show).episodes[2]
         val targets = listOf(WatchTarget(movies[0]), WatchTarget(show, episode), WatchTarget(movies[2]))
+        fun checkTouchEpisodeReturn() {
+            // A narrow phone has only one visible resume card. Reach the second via the shelf.
+            if (!visible(show.title)) click(label(R.string.next_titles))
+            click(show.title)
+            waitUntil {
+                model.watchTarget?.key == targets[1].key &&
+                    view()?.player?.let { it.isPlaying && it.currentPosition in 49_000..75_000 } == true
+            }
+            onMain { view()?.player?.pause(); view()?.showController() }
+            click(label(R.string.back))
+            waitUntil { view() == null }
+            // The overview also names this chapter. The numbered label belongs to its actual row.
+            waitUi(activity.getString(R.string.episode_number, episode.number, episode.title))
+            capture("episode-return")
+            back()
+            homeReady()
+            waitUi(label(R.string.continue_watching))
+            passed("touch Home episode returns to its visible row before returning to Home")
+        }
         try {
             app.watchHistoryStore.clear(connection)
             app.playbackProgressStore.clear(connection)
@@ -1028,6 +1454,9 @@ class PlaybackDeviceChecks : Instrumentation() {
                 waitUi(activity.getString(R.string.watch_continue_episode, 1, 3))
                 capture("portrait-series")
                 passed("portrait home, category navigation and episode details")
+                repeat(3) { back() }
+                homeReady()
+                checkTouchEpisodeReturn()
                 return@runBlocking
             }
             listOf(R.string.movies, R.string.series, R.string.live_tv, R.string.tv_guide, R.string.watch_history,
@@ -1102,6 +1531,44 @@ class PlaybackDeviceChecks : Instrumentation() {
             back()
             homeReady()
             passed("history resume dialog can be cancelled without starting playback")
+            checkTouchEpisodeReturn()
+
+            click(label(R.string.live_tv))
+            click("Discover")
+            click(movies.first().title)
+            waitUntil { view()?.player?.isPlaying == true }
+            click(label(R.string.tv_guide))
+            waitUi(label(R.string.guide_now))
+            waitUntil { view() == null }
+            passed("Guide from a preview releases the stream before opening another channel")
+            back()
+            waitUi(movies.first().title)
+            back()
+            back()
+            homeReady()
+            click(label(R.string.watch_history))
+            click(movies.first().title)
+            waitUntil { view()?.player?.isPlaying == true }
+            lateinit var channel: Player
+            onMain {
+                channel = checkNotNull(view()?.player)
+                view()?.showController()
+            }
+            click(label(R.string.tv_guide))
+            waitUi(label(R.string.guide_now))
+            waitUntil { !channel.playWhenReady }
+            back()
+            waitUntil { view()?.player === channel && channel.isPlaying }
+            onMain { channel.pause(); view()?.showController() }
+            click(label(R.string.tv_guide))
+            waitUi(label(R.string.guide_now))
+            back()
+            waitUntil { view()?.player === channel && !channel.playWhenReady }
+            onMain { view()?.showController() }
+            click(label(R.string.back))
+            waitUntil { view() == null }
+            waitUi(movies.first().title)
+            passed("live guide returns to the same player and preserves playing or paused state")
         } finally {
             app.watchHistoryStore.clear(connection)
             app.playbackProgressStore.clear(connection)
